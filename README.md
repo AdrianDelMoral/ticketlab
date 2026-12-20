@@ -27,3 +27,7 @@ navegador hasta conectar la base de datos.
 Fase 2: filtros, búsqueda, dashboard, comentarios y avisos visuales
 de cambio de estado, con tests de la lógica de incidencias.
 Siguiente: base de datos real y despliegue en Vercel.
+
+## Base de datos
+
+TicketLab usa Prisma con PostgreSQL. Configura `DATABASE_URL`, ejecuta `npm run db:push` y `npm run db:seed`. La API vive en `/api/tickets`. Sin `DATABASE_URL`, la demo sigue funcionando con datos locales del navegador.
