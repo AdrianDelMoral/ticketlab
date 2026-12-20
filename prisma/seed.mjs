@@ -35,11 +35,15 @@ const demo = [
  ["seed-ticket-3","Error al guardar un pedido","Al confirmar un pedido la aplicación devuelve un error y no guarda los cambios.","EN_CURSO","ALTA","Aplicación","u-cliente","u-tecnico"],
  ["seed-ticket-4","Cambiar el correo de facturación","Necesito que las facturas lleguen al correo nuevo de administración.","RESUELTA","BAJA","Cuenta","u-cliente","u-tecnico"],
 ];
+// La primera demo se siembra creada hace 72 h para enseñar el aviso
+// «Fuera de SLA · revisar» (SLA de 48 h) sin priorizarla automáticamente.
+const haceHoras = (h) => new Date(Date.now() - h * 60 * 60 * 1000);
+const edadesDemo = { "seed-ticket-1": 72, "seed-ticket-2": 10, "seed-ticket-3": 30, "seed-ticket-4": 96 };
 for (const [id,title,description,status,priority,categoria,creatorId,assigneeId] of demo)
   await prisma.ticket.upsert({
     where:{id},
-    update:{title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId},
-    create:{id,title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId},
+    update:{title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId,createdAt:haceHoras(edadesDemo[id] ?? 1)},
+    create:{id,title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId,createdAt:haceHoras(edadesDemo[id] ?? 1)},
   });
 const comentarios = [
  ["seed-comment-1","seed-ticket-2","u-tecnico","Estoy revisando la cola de impresión y el cable de red de la impresora."],
@@ -47,4 +51,18 @@ const comentarios = [
 ];
 for (const [id,ticketId,authorId,body] of comentarios)
   await prisma.comment.upsert({where:{id},update:{body},create:{id,ticketId,authorId,body}});
+const actividades = [
+ ["seed-activity-1","seed-ticket-1","u-cliente","CREADA","Laura creó la incidencia",72],
+ ["seed-activity-2","seed-ticket-2","u-cliente","CREADA","Laura creó la incidencia",10],
+ ["seed-activity-3","seed-ticket-2","u-coordinador","ASIGNACION","Marta asignó la incidencia a Sara",9],
+ ["seed-activity-4","seed-ticket-2","u-tecnico","ESTADO","Sara cambió el estado a En curso",9],
+ ["seed-activity-5","seed-ticket-2","u-tecnico","COMENTARIO","Sara comentó en la incidencia",8],
+ ["seed-activity-6","seed-ticket-4","u-tecnico","ESTADO","Sara cambió el estado a Resuelta",90],
+];
+for (const [id,ticketId,authorId,type,description,horas] of actividades)
+  await prisma.activity.upsert({
+    where:{id},
+    update:{type,description,authorId,ticketId,createdAt:haceHoras(horas)},
+    create:{id,type,description,authorId,ticketId,createdAt:haceHoras(horas)},
+  });
 await prisma.$disconnect();

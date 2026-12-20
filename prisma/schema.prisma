@@ -37,6 +37,7 @@ model User {
   createdTickets  Ticket[]  @relation("Creator")
   assignedTickets Ticket[]  @relation("Assignee")
   comments        Comment[]
+  activities      Activity[]
 }
 
 model Category {
@@ -59,6 +60,7 @@ model Ticket {
   categoryId  String
   category    Category  @relation(fields: [categoryId], references: [id])
   comments    Comment[]
+  activities  Activity[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 }
@@ -71,4 +73,15 @@ model Comment {
   ticketId  String
   ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+}
+
+model Activity {
+  id          String   @id @default(cuid())
+  type        String
+  description String
+  authorId    String?
+  author      User?    @relation(fields: [authorId], references: [id])
+  ticketId    String
+  ticket      Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
 }
