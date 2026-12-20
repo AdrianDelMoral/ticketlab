@@ -37,6 +37,14 @@ hace más de 48 h muestra el aviso «Fuera de SLA · revisar» y se puede
 filtrar por fuera de SLA; no se prioriza automáticamente, solo avisa de
 que hay que revisar qué ocurre. Coordinador y admin ven estadísticas
 por agente (asignadas, resueltas y fuera de SLA). El admin tiene un
+vista de detalle por incidencia
+(`/incidencias/[id]`, con descripción, fechas, comentarios, historial
+y acciones según rol; cliente solo ve las suyas) y notificaciones
+dentro de la app: bloque en el dashboard con contador de no leídas,
+lista reciente, marcar como leídas y enlace al detalle. Se avisa al
+asignar una incidencia, al comentar en una ajena (creador y asignado),
+al cambiar el estado (creador) y al crear una nueva (coordinadores y
+admin), sin avisar a quien hizo la acción. El admin tiene un
 panel para crear usuarios con usuario tipo nombre y apellidos y rol
 agente/coordinador/cliente/admin, y ver la lista de usuarios.
 Los enums de la base de datos (ABIERTA/EN_CURSO/RESUELTA,
@@ -52,6 +60,8 @@ Endpoints:
 - `GET /api/users/assignable` — agentes, coordinadores y admin asignables (sesión requerida, sin emails ni hashes).
 - `DELETE /api/tickets` — borrar (creador, coordinador o admin).
 - `POST /api/tickets/[id]/comments` — comentar (sesión requerida).
+- `GET /api/tickets/[id]` — detalle de una incidencia (sesión requerida; cliente solo las suyas).
+- `GET/PATCH /api/notifications` — notificaciones propias y marcar leídas (una o todas).
 - `GET/POST /api/admin/users` — listar y crear usuarios con rol (solo admin; contraseña inicial con hash bcrypt).
 
 Las respuestas nunca incluyen `passwordHash`.
@@ -70,5 +80,6 @@ producción.
 ## Estado
 UI conectada a API + PostgreSQL, dashboard, búsqueda, filtros por
 estado/asignado/fuera de SLA, comentarios, historial de actividad,
-asignación, estadísticas por agente, panel de admin de usuarios,
+asignación, vista de detalle, notificaciones, estadísticas por
+agente, panel de admin de usuarios,
 avisos visuales y tests de lógica y validación.

@@ -71,4 +71,15 @@ for (const [id,ticketId,authorId,type,description,horas] of actividades)
     update:{type,description,authorId,ticketId,createdAt:haceHoras(horas)},
     create:{id,type,description,authorId,ticketId,createdAt:haceHoras(horas)},
   });
+// Notificaciones demo idempotentes; update vacío para no resetear leídas.
+const notificaciones = [
+ ["seed-notif-1","u-tecnico","ASIGNACION","Marta te asignó la incidencia #2 «La impresora de planta no responde»","seed-ticket-2",9],
+ ["seed-notif-2","u-coordinador","NUEVA","Laura creó la incidencia #1 «No puedo entrar en mi cuenta»","seed-ticket-1",72],
+ ["seed-notif-3","u-cliente","COMENTARIO","Sara comentó en la incidencia #2 «La impresora de planta no responde»","seed-ticket-2",8],
+];
+for (const [id,userId,type,text,ticketId,horas] of notificaciones)
+  await prisma.notification.upsert({
+    where:{id}, update:{},
+    create:{id,userId,type,text,ticketId,createdAt:haceHoras(horas)},
+  });
 await prisma.$disconnect();
