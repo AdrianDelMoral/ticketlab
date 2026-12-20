@@ -8,7 +8,7 @@ import { estadoHaciaApi, notificacionDesdeApi, prioridadHaciaApi, ticketDesdeApi
 import { signIn, signOut, useSession } from "next-auth/react";
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, puedeVerCoordinacion, rolDesdeApi } from "@/lib/roles";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
-import { DashboardSkeleton, SesionSkeleton, Spinner } from "@/components/Cargando";
+import { AccesoSkeleton, DashboardSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoMedioResolucionMs } from "@/lib/resolucion";
 interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 const inicial: Ticket[] = ticketsDemo.map((t,i)=>({...t,descripcion:"Incidencia de demostración.",asignadoId:t.tecnico==="Sara"?"u1":t.tecnico==="Adrián"?"u-admin":null,creadaEn:new Date(Date.now()-(i===0?72:10)*3600000).toISOString(),comentarios:[],actividades:[{id:`demo-act-${t.id}`,tipo:"CREADA",descripcion:`${t.cliente} creó la incidencia`,autor:t.cliente,fecha:new Date(Date.now()-(i===0?72:10)*3600000).toISOString()}]}));
@@ -18,7 +18,7 @@ export default function Home(){
  const [titulo,setTitulo]=useState(""); const [categoria,setCategoria]=useState("Acceso"); const [prioridad,setPrioridad]=useState<Ticket["prioridad"]>("Media");
  const [filtro,setFiltro]=useState("Todas"); const [filtroAsignado,setFiltroAsignado]=useState("todas"); const [asignables,setAsignables]=useState<Asignable[]>([]); const [busqueda,setBusqueda]=useState(""); const [aviso,setAviso]=useState(""); const [comentario,setComentario]=useState<Record<number,string>>({}); const [parallax,setParallax]=useState({x:0,y:0}); const [claveAdmin,setClaveAdmin]=useState(""); const [soloSla,setSoloSla]=useState(false); const [soloEnvio,setSoloEnvio]=useState(false);
  const [usuariosAdmin,setUsuariosAdmin]=useState<Asignable[]>([]); const [nuevoNombre,setNuevoNombre]=useState(""); const [nuevoUsuario,setNuevoUsuario]=useState(""); const [nuevoRol,setNuevoRol]=useState<User["rol"]>("agente"); const [nuevaClave,setNuevaClave]=useState("");
- const [notificaciones,setNotificaciones]=useState<Notificacion[]>([]); const [cargando,setCargando]=useState(false); const [guardando,setGuardando]=useState(false); const [accion,setAccion]=useState(""); const [entrando,setEntrando]=useState(""); const [marcando,setMarcando]=useState(""); const [modoLocal,setModoLocal]=useState(false); const [errorApi,setErrorApi]=useState("");
+ const [notificaciones,setNotificaciones]=useState<Notificacion[]>([]); const [cargando,setCargando]=useState(true); const [guardando,setGuardando]=useState(false); const [accion,setAccion]=useState(""); const [entrando,setEntrando]=useState(""); const [marcando,setMarcando]=useState(""); const [modoLocal,setModoLocal]=useState(false); const [errorApi,setErrorApi]=useState("");
  useEffect(()=>{ if(!session?.user) return; let vivo=true; setCargando(true);
    fetch("/api/tickets").then(async r=>{ if(!r.ok) throw new Error(); return r.json(); })
    .then(async d=>{ if(!vivo) return; if(d.source!=="postgresql") throw new Error(); setTickets((d.tickets as TicketApi[]).map(ticketDesdeApi)); setModoLocal(false); setErrorApi("");
@@ -69,7 +69,7 @@ export default function Home(){
  async function marcarLeida(n:Notificacion){ setMarcando(n.id); setNotificaciones(notificaciones.map(x=>x.id===n.id?{...x,leida:true}:x)); try{ if(!modoLocal) await fetch("/api/notifications",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:n.id})}).catch(()=>{}); } finally{ setMarcando(""); } }
  async function marcarTodasLeidas(){ setMarcando("todas"); setNotificaciones(notificaciones.map(x=>({...x,leida:true}))); try{ if(!modoLocal) await fetch("/api/notifications",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({all:true})}).catch(()=>{}); } finally{ setMarcando(""); } }
  const visibles=filtrarTickets(tickets,busqueda,filtro,filtroAsignado,soloSla,new Date(),soloEnvio); const m=metricas(tickets); const stats=estadisticasPorAgente(tickets,asignables); const tiempoMedioGlobal=tiempoMedioResolucionMs(tickets);
- if(status==="loading") return <SesionSkeleton/>;
+ if(status==="loading") return <AccesoSkeleton/>;
  if(!user) return <main onMouseMove={e=>setParallax({x:(e.clientX/innerWidth-.5)*18,y:(e.clientY/innerHeight-.5)*12})} className="relative min-h-screen overflow-hidden px-5 py-10 lg:px-16">
   <div aria-hidden="true" className="hero-noise pointer-events-none absolute inset-0 opacity-60" style={{transform:`translate(${parallax.x}px,${parallax.y}px)`}} />
   <div aria-hidden="true" className="pointer-events-none absolute -right-10 top-6 select-none font-display text-[22rem] leading-none text-primary/15" style={{transform:`translate(${-parallax.x}px,${-parallax.y}px)`}}>T</div>
