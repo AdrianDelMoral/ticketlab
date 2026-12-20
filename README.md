@@ -16,9 +16,9 @@ npm run dev
 npm test
 
 ## Usuarios de demo
-- Adrián — técnico: tecnico@ticketlab.demo / demo1234
-- Laura — cliente: cliente@ticketlab.demo / demo1234
-- Admin: solo Adrián, entrando con GitHub (sin admin demo público).
+- Sara — técnico: usuario sruiz / demo1234
+- Laura — cliente: usuario lgarcia / demo1234
+- Admin: Adrián, con GitHub o con su usuario adelmor7 y contraseña privada fijada desde la app (sin admin demo público).
 
 ## Cómo funciona
 La interfaz está conectada a la API real (`/api/tickets`) y todo
