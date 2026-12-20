@@ -8,7 +8,7 @@ import {
   type AgenteCoordinacion, type CriterioOrden, type TotalesEquipo,
 } from "@/lib/coordinacion";
 import { formatearDuracion } from "@/lib/resolucion";
-import { CoordinacionSkeleton, SesionSkeleton } from "@/components/Cargando";
+import { CoordinacionSkeleton } from "@/components/Cargando";
 
 interface DatosCoordinacion {
   generadoEn: string;
@@ -56,7 +56,11 @@ export default function Coordinacion() {
     return () => { vivo = false; };
   }, [rol]);
 
-  if (status === "loading") return <SesionSkeleton />;
+  if (status === "loading") return (
+    <main className="mx-auto max-w-5xl px-5 py-10">
+      <CoordinacionSkeleton />
+    </main>
+  );
   if (!session?.user || !rol) return (
     <main className="mx-auto max-w-5xl px-5 py-16">
       <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
