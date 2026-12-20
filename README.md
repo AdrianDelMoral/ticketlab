@@ -101,7 +101,7 @@ local de demostración, sin guardar en servidor.
 
 Endpoints:
 - `GET /api/tickets` — lista con creador, técnico, categoría y comentarios.
-- Estados de carga: skeletons con la forma del dashboard y del detalle mientras carga PostgreSQL, spinners en botones y selectores al guardar, y respeto a `prefers-reduced-motion`.
+- Estados de carga: skeleton propio por plantilla (acceso, dashboard, detalle y coordinación) según haya sesión o no —al recargar sin login se ve el de la pantalla de acceso, nunca el del dashboard—, spinners en botones y selectores al guardar, y respeto a `prefers-reduced-motion`.
 - `POST /api/tickets` — crear (sesión requerida).
 - `PATCH /api/tickets` — estado/prioridad (agente, coordinador o admin); reasignar solo coordinador o admin, a un usuario asignable o sin asignar; el agente solo se autoasigna al cambiar el estado.
 - `GET /api/users/assignable` — agentes, coordinadores y admin asignables (sesión requerida, sin emails ni hashes).
