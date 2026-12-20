@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { ticketInclude } from "@/lib/ticket-include";
+import { cargarDetalle } from "@/lib/ticket-detalle";
 import { rolDesdeApi } from "@/lib/roles";
 import { etiquetaEstadoEnvio, etiquetaTipoEnvio, validarPatchEnvio } from "@/lib/resolucion";
 import { notificar } from "@/lib/notificar";
@@ -56,6 +56,6 @@ export async function PATCH(
       await notificar(prisma, [envio.ticket.creatorId], session.user.id!, "ENVIO",
         textoEnvio(actor, envio.ticket.number, equipo, estado), envio.ticketId);
   }
-  const ticket = await prisma.ticket.findUnique({ where: { id: envio.ticketId }, include: ticketInclude });
+  const ticket = await cargarDetalle(prisma, envio.ticketId, rol);
   return NextResponse.json(ticket);
 }
