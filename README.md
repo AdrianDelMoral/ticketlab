@@ -55,6 +55,26 @@ comentarios y el evento de SLA a las 48 h), con acceso «Histórico»
 desde la tarjeta del dashboard. El admin tiene un
 panel para crear usuarios con usuario tipo nombre y apellidos y rol
 agente/coordinador/cliente/admin, y ver la lista de usuarios.
+Una incidencia resuelta puede reabrirse si se cerró incorrectamente,
+indicando el motivo obligatorio (sigue fallando, se cerró sin
+confirmar con el cliente, solución incompleta, error de diagnóstico u
+otro, con detalle libre): puede hacerlo el cliente dueño o personal
+de soporte, vuelve a «En curso» si tiene asignado y a «Abierta» si no,
+queda en el histórico con motivo y autor, se avisa al asignado, a
+coordinadores/admin y al cliente, y se cuentan las reaperturas por
+incidencia y por agente. Salir de «Resuelta» por el selector de estado
+está bloqueado para obligar a pasar por la reapertura con motivo.
+Tiempo medio de resolución: tiempo activo hasta resolverse (desde la
+creación a la primera resolución más los tramos tras cada reapertura,
+sin contar lo que pasa resuelta antes de reabrirse), mostrado global y
+por agente en estadísticas y como «Resuelta en X» en el detalle.
+Apartado de envíos de equipos en cada incidencia: personal de soporte
+registra envíos de router, mando, decodificador, SIM u otro equipo,
+con estado (preparando, enviado, en reparto, entregado, devuelto),
+referencia de seguimiento y nota; el cliente ve los de sus
+incidencias, los cambios de estado quedan en el histórico y se avisa
+al cliente al enviarse o entregarse. El dashboard filtra por
+incidencias con envío en curso y la tarjeta muestra el envío activo.
 Los enums de la base de datos (ABIERTA/EN_CURSO/RESUELTA,
 BAJA/MEDIA/ALTA) se mapean a etiquetas en español en
 `src/lib/api-tickets.ts`, con validación compartida entre cliente y
@@ -72,14 +92,31 @@ Endpoints:
 - `GET/PATCH /api/notifications` — notificaciones propias y marcar leídas (una o todas).
 - `GET/POST/DELETE /api/templates` — plantillas propias de respuesta rápida (solo agente/coordinador/admin, solo las propias).
 - `GET/POST /api/admin/users` — listar y crear usuarios con rol (solo admin; contraseña inicial con hash bcrypt).
+- `POST /api/tickets/[id]/reopen` — reabrir una resuelta con motivo obligatorio (cliente dueño o soporte).
+- `POST /api/tickets/[id]/shipments` — registrar envío de equipo (solo soporte).
+- `PATCH /api/shipments/[id]` — actualizar estado/seguimiento/nota de un envío (solo soporte).
 
 Las respuestas nunca incluyen `passwordHash`.
 
 ## Base de datos
-Prisma con PostgreSQL (Neon en Vercel). Configura `DATABASE_URL`,
-ejecuta `npm run db:push` y `npm run db:seed`. El seed es idempotente:
-crea usuarios demo, categorías y 4 incidencias de ejemplo con id fijo,
-sin duplicarlas en cada despliegue.
+Prisma con PostgreSQL (Neon en Vercel). Los datos son persistentes:
+viven en PostgreSQL, no en memoria ni en el navegador, así que
+sobreviven a reinicios de la app y a nuevos despliegues. Configura
+`DATABASE_URL`, ejecuta `npm run db:push` y `npm run db:seed`.
+El seed es idempotente y no pisa datos: solo crea los registros demo
+que faltan (usuarios, categorías, 10 incidencias de ejemplo con id
+fijo, comentarios, histórico, notificaciones y envíos) y nunca
+actualiza los que ya existen, así que los cambios hechos desde la app
+y las contraseñas ya fijadas se mantienen despliegue tras despliegue.
+La única excepción es rellenar la contraseña de una cuenta demo si
+está vacía. Sin hashes en el código: la demo usa `DEMO_PASSWORD` (por
+defecto la pública de arriba) y el admin solo se siembra con
+contraseña si `ADMIN_PASSWORD` viene por variable de entorno.
+Los ejemplos cubren todos los tipos: abierta reciente sin asignar, en
+curso asignada, más de 24 h, fuera de SLA (>48 h), resuelta
+correctamente, resuelta lista para reabrir, ya reabierta con motivo y
+envíos de router (enviado), mando (en reparto), decodificador
+(preparando) y SIM (entregada).
 
 ## Autenticación
 Auth.js con credenciales (roles en PostgreSQL) y GitHub para el admin.
@@ -90,6 +127,7 @@ producción.
 UI conectada a API + PostgreSQL, dashboard, búsqueda, filtros por
 estado/asignado/fuera de SLA, comentarios, historial de actividad,
 asignación, vista de detalle con histórico en línea de tiempo,
-notificaciones, plantillas de respuesta rápida, estadísticas por
-agente, panel de admin de usuarios,
+notificaciones, plantillas de respuesta rápida, reapertura con
+motivo, tiempo medio de resolución, envíos de equipos, estadísticas
+por agente, panel de admin de usuarios,
 avisos visuales y tests de lógica y validación.
