@@ -45,6 +45,14 @@ lista reciente, marcar como leídas y enlace al detalle. Se avisa al
 asignar una incidencia, al comentar en una ajena (creador y asignado),
 al cambiar el estado (creador) y al crear una nueva (coordinadores y
 admin), sin avisar a quien hizo la acción. El admin tiene un
+plantillas de respuesta rápida para agente/coordinador/admin (fijas de
+soporte en código, con el nombre del cliente, editables antes de
+enviar y sin enviarse solas, más plantillas propias guardadas por
+usuario en base de datos) junto al comentario en dashboard y detalle.
+El histórico de cada incidencia se ve en el detalle como línea de
+tiempo con filtro por tipo (creación, estado, prioridad, asignación,
+comentarios y el evento de SLA a las 48 h), con acceso «Histórico»
+desde la tarjeta del dashboard. El admin tiene un
 panel para crear usuarios con usuario tipo nombre y apellidos y rol
 agente/coordinador/cliente/admin, y ver la lista de usuarios.
 Los enums de la base de datos (ABIERTA/EN_CURSO/RESUELTA,
@@ -62,6 +70,7 @@ Endpoints:
 - `POST /api/tickets/[id]/comments` — comentar (sesión requerida).
 - `GET /api/tickets/[id]` — detalle de una incidencia (sesión requerida; cliente solo las suyas).
 - `GET/PATCH /api/notifications` — notificaciones propias y marcar leídas (una o todas).
+- `GET/POST/DELETE /api/templates` — plantillas propias de respuesta rápida (solo agente/coordinador/admin, solo las propias).
 - `GET/POST /api/admin/users` — listar y crear usuarios con rol (solo admin; contraseña inicial con hash bcrypt).
 
 Las respuestas nunca incluyen `passwordHash`.
@@ -80,6 +89,7 @@ producción.
 ## Estado
 UI conectada a API + PostgreSQL, dashboard, búsqueda, filtros por
 estado/asignado/fuera de SLA, comentarios, historial de actividad,
-asignación, vista de detalle, notificaciones, estadísticas por
+asignación, vista de detalle con histórico en línea de tiempo,
+notificaciones, plantillas de respuesta rápida, estadísticas por
 agente, panel de admin de usuarios,
 avisos visuales y tests de lógica y validación.
