@@ -73,3 +73,17 @@ body { @apply bg-background text-foreground font-sans antialiased; }
 
 button, select, [role="button"] { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
+
+/* Spinners y skeletons: pulso suave con tokens, sin saltos de layout. */
+@keyframes girar { to { transform: rotate(360deg); } }
+.spinner { animation: girar 700ms linear infinite; }
+@keyframes skeleton-pulso { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.skeleton {
+  background: linear-gradient(100deg, var(--color-muted) 40%, oklch(0.9 0.02 90 / .22) 50%, var(--color-muted) 60%);
+  background-size: 200% 100%;
+  animation: skeleton-pulso 1.4s var(--ease-out-expo) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+  .skeleton { animation: none; opacity: .7; }
+}
