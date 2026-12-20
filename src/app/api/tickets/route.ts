@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const ticket = await prisma.ticket.create({
     data: {
       title: v.datos.title, description: v.datos.description,
-      priority: v.datos.priority, creatorId: session.user.id, categoryId: category.id,
+      priority: v.datos.priority, creatorId: session.user.id!, categoryId: category.id,
     },
     include: ticketInclude,
   });
