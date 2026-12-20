@@ -10,7 +10,8 @@
     "db:push": "prisma db push",
     "db:seed": "node prisma/seed.mjs",
     "postinstall": "prisma generate",
-    "vercel-build": "prisma generate && prisma db push --skip-generate --accept-data-loss && node prisma/seed.mjs && next build"
+    "vercel-build": "prisma generate && prisma db push --skip-generate --accept-data-loss && node prisma/seed.mjs && next build",
+    "seed:volumen": "node prisma/seed-volumen.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

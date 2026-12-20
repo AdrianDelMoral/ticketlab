@@ -120,22 +120,43 @@ servidor. Si la API no responde, la pantalla lo avisa y entra en modo
 local de demostración, sin guardar en servidor.
 
 Endpoints:
-- `GET /api/tickets` — lista con creador, técnico, categoría y comentarios.
+- `GET /api/tickets` — listado paginado en servidor (page/pageSize
+  10/25/50, búsqueda, estado, prioridad, asignado/sin asignar,
+  categoría, fuera de SLA, con envío en curso y ordenación), con
+  métricas globales agregadas y filas mínimas sin comentarios ni
+  historial. Sesión requerida; el cliente solo ve las suyas.
 - Estados de carga: skeleton propio por plantilla (acceso, dashboard, detalle, coordinación y llamadas) según haya sesión o no —al recargar sin login se ve el de la pantalla de acceso, nunca el del dashboard—, spinners en botones y selectores al guardar, y respeto a `prefers-reduced-motion`.
 - `POST /api/tickets` — crear (sesión requerida).
 - `PATCH /api/tickets` — estado/prioridad (agente, coordinador o admin); reasignar solo coordinador o admin, a un usuario asignable o sin asignar; el agente solo se autoasigna al cambiar el estado.
-- `GET /api/users/assignable` — agentes, coordinadores y admin asignables (sesión requerida, sin emails ni hashes).
+- `GET /api/users/assignable` — agentes, coordinadores y admin
+  asignables con búsqueda (`?q=`) y paginación (sesión requerida,
+  sin emails ni hashes). Los selectores de asignado buscan en
+  servidor: no cargan cientos de opciones.
 - `DELETE /api/tickets` — borrar (creador, coordinador o admin).
 - `POST /api/tickets/[id]/comments` — comentar (sesión requerida).
-- `GET /api/tickets/[id]` — detalle de una incidencia (sesión requerida; cliente solo las suyas).
-- `GET/PATCH /api/notifications` — notificaciones propias y marcar leídas (una o todas).
+- `GET /api/tickets/[id]` — detalle de una incidencia (sesión
+  requerida; cliente solo las suyas), con comentarios e histórico
+  limitados (`?comentarios=50&historico=50`, «mostrar más» en la UI)
+  y sin eventos de llamada para el cliente.
+- `GET/PATCH /api/notifications` — notificaciones propias paginadas
+  («cargar más») y marcar leídas (una o todas).
 - `GET/POST/DELETE /api/templates` — plantillas propias de respuesta rápida (solo agente/coordinador/admin, solo las propias).
-- `GET/POST /api/admin/users` — listar y crear usuarios con rol (solo admin; contraseña inicial con hash bcrypt).
+- `GET/POST /api/admin/users` — listar usuarios con búsqueda y
+  paginación, y crear usuarios con rol (solo admin; contraseña
+  inicial con hash bcrypt).
 - `POST /api/tickets/[id]/reopen` — reabrir una resuelta con motivo obligatorio (cliente dueño o soporte).
 - `POST /api/tickets/[id]/shipments` — registrar envío de equipo (solo soporte).
 - `PATCH /api/shipments/[id]` — actualizar estado/seguimiento/nota de un envío (solo soporte).
-- `GET /api/coordinacion` — totales del equipo y métricas por agente (solo coordinador y admin; agente y cliente reciben 403).
-- `GET/POST /api/calls` — registro de llamadas con tipificación y resultado (solo agente/coordinador/admin; sin sesión 401, cliente 403; `?ticketId=` filtra por incidencia vinculada).
+- `GET /api/coordinacion` — totales globales del equipo y métricas
+  por agente agregadas con groupBy, con búsqueda, filtros (fuera de
+  SLA, carga alta, rellamadas), ordenación y paginación en servidor
+  (solo coordinador y admin; agente y cliente reciben 403).
+- `GET/POST /api/calls` — registro de llamadas con tipificación y
+  resultado (solo agente/coordinador/admin; sin sesión 401, cliente
+  403), paginado y filtrado en servidor (búsqueda, tipificación,
+  resultado, agente, orden) con métricas y desglose globales;
+  `?ticketId=` filtra por incidencia vinculada y `?incidencia=<id>`
+  devuelve la incidencia a preseleccionar en el formulario.
 
 Las respuestas nunca incluyen `passwordHash`.
 
@@ -148,6 +169,64 @@ hora futura) y filtra por tipificación o resultado. Desde el detalle
 de una incidencia, «Registrar llamada» abre el formulario con esa
 incidencia preseleccionada. Como cliente (lgarcia / demo1234) la
 pantalla y la API devuelven acceso denegado.
+
+## Escalabilidad y popup «Ver»
+Pensada para gran volumen de agentes, averías y llamadas, no solo
+para los ejemplos actuales:
+
+- **Listados limpios**: en el dashboard cada avería es un resumen
+  compacto (nº, título, cliente, categoría, estado, prioridad,
+  asignado, SLA/envío, fecha y acciones). El historial y los
+  comentarios NO salen de entrada. Con el botón **«Ver»** se abre un
+  popup con toda la información (descripción, fechas, SLA, envíos,
+  llamadas vinculadas si eres soporte, comentarios e historial en
+  línea de tiempo) y las acciones según rol: cambiar estado,
+  asignar, comentar con plantillas, registrar llamada, reabrir si
+  está resuelta y «Abrir página completa» al detalle, que se
+  mantiene para enlaces directos. El popup se cierra con Esc, clic
+  en el fondo o botón Cerrar, bloquea el scroll del fondo y en móvil
+  ocupa casi toda la pantalla. El detalle se carga bajo demanda al
+  pulsar Ver, así el listado no trae comentarios/historial de todas
+  las averías. En coordinación igual: resumen por agente y detalle
+  completo al pulsar «Ver».
+- **Paginación en servidor** en incidencias, agentes, llamadas,
+  notificaciones y usuarios (10/25/50 por página, «Mostrando X–Y de
+  Z»), con búsqueda, filtros, ordenación y botón de limpiar filtros.
+  Las métricas y totales son globales (agregados count/groupBy), no
+  de la página visible.
+- **Vista tabla compacta o tarjetas/lista** en dashboard,
+  coordinación y llamadas; tabla por defecto para volumen y
+  preferencia recordada en el navegador. Barra de herramientas fija
+  al hacer scroll y skeletons con la forma de cada vista.
+- **Selectores con búsqueda en servidor** para asignado e incidencia
+  vinculada: nunca se cargan miles de opciones.
+- **Índices Prisma** para estado/asignado/creador/categoría/prioridad/
+  fecha en incidencias y tipificación/resultado/agente/rellamada en
+  llamadas; se crean al desplegar con el `prisma db push` existente,
+  sin borrar datos.
+- El número de incidencia es el mismo en toda la app (dashboard,
+  detalle, llamadas y notificaciones), la concordancia de conteos es
+  correcta («1 llamada resuelta», «0 llamadas resueltas») y el
+  cliente no ve llamadas ni eventos de llamada en historial ni popup.
+
+Para probarlo como Marta (mlopez / demo1234): en el dashboard cambia
+entre tabla y tarjetas, filtra por estado/asignado/SLA, busca por
+número y pulsa «Ver» en una avería para ver su popup; en
+coordinación busca/filtra agentes y pulsa «Ver» en uno; en llamadas
+filtra por tipificación/agente y pagina. Como cliente (lgarcia /
+demo1234) el popup no muestra llamadas ni eventos de llamada.
+
+### Datos de volumen para QA local (opcional)
+Script explícito que genera muchos agentes/averías/llamadas demo
+solo si se ejecuta a mano con confirmación, nunca en el despliegue:
+
+    TICKETLAB_SEED_VOLUMEN=confirmo npm run seed:volumen
+
+Solo en local contra una base de datos de pruebas (cantidades con
+`VOLUMEN_AGENTES`, `VOLUMEN_AVERIAS`, `VOLUMEN_LLAMADAS`). Se niega
+a correr sin confirmación o en producción. **No ejecutarlo contra
+producción**: contaminaría la demo. Los usuarios de volumen no
+tienen contraseña y no pueden iniciar sesión.
 
 ## Base de datos
 Prisma con PostgreSQL (Neon en Vercel). Los datos son persistentes:
@@ -187,4 +266,6 @@ motivo, tiempo medio de resolución, envíos de equipos, apartado de
 SLA con tiempo y barra de progreso, estadísticas por agente, panel de
 coordinación para ver cómo van los agentes, tipificación y registro
 de llamada con métricas y desglose, panel de admin de usuarios,
-avisos visuales y tests de lógica y validación.
+listados escalables con paginación/filtros/vista tabla o tarjetas y
+popup «Ver» por avería y por agente, avisos visuales y tests de
+lógica y validación.
