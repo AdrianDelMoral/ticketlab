@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { validarComentario } from "@/lib/api-tickets";
-import { ticketInclude, usuarioPublicoSelect } from "@/lib/ticket-include";
+import { usuarioPublicoSelect } from "@/lib/ticket-include";
+import { cargarDetalle } from "@/lib/ticket-detalle";
+import { rolDesdeApi } from "@/lib/roles";
 import { notificar } from "@/lib/notificar";
 import { textoComentario } from "@/lib/notifications";
 
@@ -28,6 +30,6 @@ export async function POST(
   });
   await notificar(prisma, [ticket.creatorId, ticket.assigneeId], session.user.id!, "COMENTARIO",
     textoComentario(session.user.name ?? "Alguien", ticket.number, ticket.title), id);
-  const actualizado = await prisma.ticket.findUnique({ where: { id }, include: ticketInclude });
+  const actualizado = await cargarDetalle(prisma, id, rolDesdeApi((session.user as { role?: string }).role));
   return NextResponse.json(actualizado, { status: 201 });
 }
