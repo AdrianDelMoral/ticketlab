@@ -1,0 +1,33 @@
+import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
+import GitHub from "next-auth/providers/github";
+import bcrypt from "bcryptjs";
+import { getPrisma } from "@/lib/prisma";
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  trustHost: true,
+  session: { strategy: "jwt" },
+  providers: [GitHub, Credentials({
+    credentials: { email: {}, password: {} },
+    async authorize(credentials) {
+      const email = String(credentials?.email ?? ""); const password = String(credentials?.password ?? "");
+      if (!email || !password) return null;
+      const prisma = await getPrisma();
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (!user?.passwordHash) return null;
+      const ok = await bcrypt.compare(password, user.passwordHash);
+      return ok ? { id: user.id, name: user.name, email: user.email, role: user.role } : null;
+    },
+  })],
+  callbacks: {
+    async signIn({ user, account, profile }) {
+      if (account?.provider === "github") {
+        const login = String((profile as {login?:string})?.login ?? "");
+        const email = String(user.email ?? "");
+        return login === "AdrianDelMoral" || email.toLowerCase().startsWith("ifullstart@");
+      }
+      return true;
+    },
+    jwt({ token, user, account, profile }) { if (user) { token.id = user.id; token.role = account?.provider === "github" ? "ADMIN" : (user as {role?:string}).role; } return token; },
+    session({ session, token }) { if (session.user) { session.user.id = String(token.id ?? ""); (session.user as {role?:string}).role = String(token.role ?? "CLIENTE"); } return session; },
+  },
+});
