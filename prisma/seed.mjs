@@ -2,11 +2,20 @@ import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 const HASH_DEMO = "$2b$10$NkaXPwGsYLF0yEpYl.eQq.81CbKM5XpyMME4v4h1A8m11sMH29GbK";
 const users = [
- ["u-tecnico","Adrián","tecnico@ticketlab.demo","TECNICO"],
- ["u-cliente","Laura","cliente@ticketlab.demo","CLIENTE"],
+ ["u-admin","Adrián","admin@ticketlab.local","ADMIN","adelmor7"],
+ ["u-tecnico","Sara","tecnico@ticketlab.demo","TECNICO","sruiz"],
+ ["u-cliente","Laura","cliente@ticketlab.demo","CLIENTE","lgarcia"],
 ];
-for (const [id,name,email,role] of users)
-  await prisma.user.upsert({where:{email},update:{name,role,passwordHash:HASH_DEMO},create:{id,name,email,role,passwordHash:HASH_DEMO}});
+for (const [id,name,email,role,username] of users) {
+  // El admin adelmor7 no lleva contraseña demo: la fija Adrián desde la app
+  // con sesión admin de GitHub. El seed nunca sobrescribe su contraseña.
+  const esAdmin = role === "ADMIN";
+  await prisma.user.upsert({
+    where:{email},
+    update:{name,role,username,...(esAdmin?{}:{passwordHash:HASH_DEMO})},
+    create:{id,name,email,role,username,passwordHash:esAdmin?null:HASH_DEMO},
+  });
+}
 const categorias = {};
 for (const name of ["Acceso","Hardware","Aplicación","Cuenta","Red","Software","Cuentas"])
   categorias[name] = await prisma.category.upsert({where:{name},update:{},create:{name}});
