@@ -91,12 +91,58 @@ export function DetalleSkeleton() {
           ))}
         </div>
       </section>
+      <section aria-hidden="true" className="card mt-6 grid gap-3 p-6">
+        <p className="font-mono text-caption uppercase tracking-widest text-primary">SLA · 48 horas</p>
+        <Skeleton className="h-6 w-3/4" />
+        <Skeleton className="h-3 w-full" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i}><Skeleton className="h-3 w-24" /><Skeleton className="mt-2 h-5 w-28" /></div>
+          ))}
+        </div>
+      </section>
       {["Envíos de equipos", "Comentarios", "Histórico de la incidencia"].map((titulo) => (
         <section key={titulo} aria-hidden="true" className="card mt-6 grid gap-3 p-6">
           <p className="font-mono text-caption uppercase tracking-widest text-primary">{titulo}</p>
           <Lineas anchos={["w-full", "w-5/6", "w-2/3"]} />
         </section>
       ))}
+    </div>
+  );
+}
+
+// Misma forma que el panel de coordinación: totales del equipo y
+// tarjetas por agente, para que no salte al llegar PostgreSQL.
+export function CoordinacionSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Cargando panel de coordinación desde PostgreSQL">
+      <p role="status" className="mt-6 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+        <Spinner etiqueta="Cargando agentes" /> Cargando agentes desde PostgreSQL…
+      </p>
+      <section aria-hidden="true" className="mt-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        {["Gestiones", "Activas", "Resueltas", "Fuera de SLA", "Sin asignar", "Tiempo medio"].map((k) => (
+          <div key={k} className="card flex min-h-32 flex-col justify-between p-4">
+            <p className="whitespace-nowrap font-mono text-xs uppercase tracking-wide text-muted-foreground lg:text-[11px] xl:text-xs">{k}</p>
+            <Skeleton className="mt-1 h-10 w-14" />
+          </div>
+        ))}
+      </section>
+      <section aria-hidden="true" className="mt-6 grid gap-4 lg:grid-cols-2">
+        {[0, 1, 2, 3].map((i) => (
+          <article key={i} className="card grid gap-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Skeleton className="h-6 w-40" />
+              <Skeleton className="h-7 w-24 rounded-full" />
+            </div>
+            <Lineas anchos={["w-full", "w-5/6", "w-2/3"]} />
+            <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
+              {[0, 1, 2].map((j) => (
+                <div key={j}><Skeleton className="h-3 w-16" /><Skeleton className="mt-2 h-6 w-12" /></div>
+              ))}
+            </div>
+          </article>
+        ))}
+      </section>
     </div>
   );
 }
