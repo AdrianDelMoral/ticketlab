@@ -1,19 +1,27 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import { puedeVerCoordinacion, rolDesdeApi } from "@/lib/roles";
 import {
-  CRITERIOS_ORDEN, ordenarAgentes,
+  CRITERIOS_ORDEN, FILTROS_AGENTES,
   type AgenteCoordinacion, type CriterioOrden, type TotalesEquipo,
 } from "@/lib/coordinacion";
 import { formatearDuracion } from "@/lib/resolucion";
-import { CoordinacionSkeleton } from "@/components/Cargando";
+import { CoordinacionSkeleton, Spinner } from "@/components/Cargando";
+import { ControlesPaginacion, SelectorVista } from "@/components/ListadosUI";
+import { metaPaginacion, plural, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
+
+// Panel de coordinación pensado para muchos agentes: resumen limpio
+// en tabla compacta o tarjetas, búsqueda/filtros/orden/paginación en
+// servidor, totales globales y botón «Ver» por agente con todo su
+// detalle en popup (sin actividad desplegada de entrada).
 
 interface DatosCoordinacion {
   generadoEn: string;
   totales: TotalesEquipo;
   agentes: AgenteCoordinacion[];
+  pagination: Paginacion;
 }
 
 const fecha = (iso?: string | null) =>
@@ -24,42 +32,143 @@ const fecha = (iso?: string | null) =>
       })
     : "Sin actividad";
 
+const duracionLlamada = (a: AgenteCoordinacion) =>
+  a.duracionMediaLlamadaMin === null
+    ? "—"
+    : `${String(a.duracionMediaLlamadaMin).replace(".", ",")} min`;
+
 function Metrica({ etiqueta, valor, alerta = false }: { etiqueta: string; valor: string | number; alerta?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="whitespace-nowrap font-mono text-[10px] uppercase tracking-wide sm:text-[11px] text-muted-foreground">{etiqueta}</p>
+      <p className="whitespace-nowrap font-mono text-[10px] uppercase tracking-wide text-muted-foreground sm:text-[11px]">{etiqueta}</p>
       <p className={`mt-1 text-h2 ${alerta ? "text-destructive" : ""}`}>{valor}</p>
+    </div>
+  );
+}
+
+function DetalleAgenteModal({ agente, onCerrar }: { agente: AgenteCoordinacion; onCerrar: () => void }) {
+  const cerrarRef = useRef<HTMLButtonElement>(null);
+  const focoPrevio = useRef<Element | null>(null);
+  useEffect(() => {
+    focoPrevio.current = document.activeElement;
+    cerrarRef.current?.focus();
+    const overflowPrevio = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const alPulsar = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    document.addEventListener("keydown", alPulsar);
+    return () => {
+      document.body.style.overflow = overflowPrevio;
+      document.removeEventListener("keydown", alPulsar);
+      (focoPrevio.current as HTMLElement | null)?.focus?.();
+    };
+  }, [onCerrar]);
+  const a = agente;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="presentation">
+      <button type="button" aria-label="Cerrar detalle del agente" onClick={onCerrar}
+        className="absolute inset-0 cursor-pointer bg-background/80 backdrop-blur-sm" />
+      <section role="dialog" aria-modal="true" aria-labelledby="modal-agente-titulo"
+        className="card relative flex max-h-[96dvh] w-full max-w-2xl flex-col overflow-hidden sm:max-h-[92dvh]">
+        <header className="flex items-start gap-3 border-b border-border p-5">
+          <div className="min-w-0 flex-1">
+            <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">
+              Agente · {a.usuario ?? "sin usuario"} · {a.rol}
+            </p>
+            <h2 id="modal-agente-titulo" className="mt-1 font-display text-3xl leading-tight">{a.nombre}</h2>
+            <p className="mt-1 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+              Última actividad {fecha(a.ultimaActividad)}
+            </p>
+          </div>
+          <button ref={cerrarRef} type="button" onClick={onCerrar}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-control bg-destructive-soft px-3 py-2 font-semibold text-destructive ring-1 ring-destructive/25 transition hover:bg-destructive hover:text-primary-foreground">
+            <span aria-hidden="true">✕</span> Cerrar
+          </button>
+        </header>
+        <div className="grid gap-5 overflow-y-auto p-5">
+          <div className="grid grid-cols-3 gap-3">
+            <Metrica etiqueta="Gestiones" valor={a.gestiones} />
+            <Metrica etiqueta="Activas" valor={a.activas} />
+            <Metrica etiqueta="Resueltas" valor={a.resueltas} />
+            <Metrica etiqueta="Asignadas" valor={a.asignadas} />
+            <Metrica etiqueta="Abiertas" valor={a.abiertas} />
+            <Metrica etiqueta="En curso" valor={a.enCurso} />
+            <Metrica etiqueta="Fuera de SLA" valor={a.fueraSla} alerta={a.fueraSla > 0} />
+            <Metrica etiqueta="Reaperturas" valor={a.reaperturas} />
+            <Metrica etiqueta="Tiempo medio" valor={formatearDuracion(a.tiempoMedioMs)} />
+            <Metrica etiqueta="Llamadas" valor={a.llamadas} />
+            <Metrica etiqueta="Rellamadas" valor={a.rellamadasPendientes} />
+            <Metrica etiqueta="Duración media" valor={duracionLlamada(a)} />
+          </div>
+          <p className="border-t border-border pt-3 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+            {plural(a.comentarios, "comentario")} · {plural(a.cambiosEstado, "cambio de estado", "cambios de estado")} ·{" "}
+            {plural(a.asignaciones, "asignación", "asignaciones")} · {plural(a.reaperturasRealizadas, "reapertura hecha", "reaperturas hechas")} ·{" "}
+            {plural(a.enviosGestionados, "envío gestionado", "envíos gestionados")} ·{" "}
+            {plural(a.llamadasResueltas, "llamada resuelta en llamada", "llamadas resueltas en llamada")}
+            {a.cambiosPrioridad > 0 ? ` · ${plural(a.cambiosPrioridad, "cambio de prioridad", "cambios de prioridad")}` : ""}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Una gestión es un comentario, un cambio de estado o prioridad, una
+            asignación, una reapertura o un envío gestionado. Las llamadas se
+            cuentan aparte, sin sumarlas a las gestiones.
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
 
 export default function Coordinacion() {
   const { data: session, status } = useSession();
-  const rol = session?.user
-    ? rolDesdeApi((session.user as { role?: string }).role)
-    : null;
+  const rol = session?.user ? rolDesdeApi((session.user as { role?: string }).role) : null;
   const [datos, setDatos] = useState<DatosCoordinacion | null>(null);
   const [error, setError] = useState("");
   const [criterio, setCriterio] = useState<CriterioOrden>("gestiones");
+  const [busqueda, setBusqueda] = useState("");
+  const [filtro, setFiltro] = useState("todos");
+  const [pagina, setPagina] = useState(1);
+  const [tamano, setTamano] = useState(25);
+  const [vista, setVista] = useState<VistaListado>("tabla");
+  const [cargandoLista, setCargandoLista] = useState(false);
+  const [agenteAbierto, setAgenteAbierto] = useState<AgenteCoordinacion | null>(null);
+
+  useEffect(() => {
+    setVista(vistaValida(window.localStorage.getItem("ticketlab:vista-agentes")));
+  }, []);
+  const cambiarVista = (v: VistaListado) => {
+    setVista(v);
+    window.localStorage.setItem("ticketlab:vista-agentes", v);
+  };
 
   useEffect(() => {
     if (!rol || !puedeVerCoordinacion(rol)) return;
     let vivo = true;
-    fetch("/api/coordinacion")
-      .then(async (r) => {
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(d.error || "No se pudo cargar el panel de coordinación.");
-        return d as DatosCoordinacion;
-      })
-      .then((d) => { if (vivo) setDatos(d); })
-      .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar el panel."); });
-    return () => { vivo = false; };
-  }, [rol]);
+    setCargandoLista(true);
+    const t = setTimeout(() => {
+      const params = new URLSearchParams({
+        page: String(pagina), pageSize: String(tamano), orden: criterio, filtro,
+      });
+      if (busqueda.trim()) params.set("q", busqueda.trim());
+      fetch(`/api/coordinacion?${params}`)
+        .then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || "No se pudo cargar el panel de coordinación.");
+          return d as DatosCoordinacion;
+        })
+        .then((d) => {
+          if (!vivo) return;
+          setDatos(d);
+          setError("");
+          if (d.pagination.page !== pagina) setPagina(d.pagination.page);
+        })
+        .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar el panel."); })
+        .finally(() => { if (vivo) setCargandoLista(false); });
+    }, datos ? 300 : 0);
+    return () => { vivo = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rol, pagina, tamano, criterio, filtro, busqueda]);
 
   if (status === "loading") return (
-    <main className="mx-auto max-w-5xl px-5 py-10">
-      <CoordinacionSkeleton />
-    </main>
+    <main className="mx-auto max-w-7xl px-5 py-10"><CoordinacionSkeleton vista={vista} /></main>
   );
   if (!session?.user || !rol) return (
     <main className="mx-auto max-w-5xl px-5 py-16">
@@ -81,37 +190,40 @@ export default function Coordinacion() {
     </main>
   );
 
-  const agentes = datos ? ordenarAgentes(datos.agentes, criterio) : [];
+  const agentes = datos?.agentes ?? [];
   const t = datos?.totales;
+  const pagination = datos?.pagination ?? metaPaginacion(1, tamano, 0);
+  const hayFiltros = Boolean(busqueda || filtro !== "todos");
+  const limpiar = () => { setBusqueda(""); setFiltro("todos"); setPagina(1); };
 
   return (
-    <main className="mx-auto max-w-5xl px-5 py-10">
+    <main className="mx-auto max-w-7xl px-5 py-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex flex-wrap items-center gap-2">
           <Link href="/" className="btn-ghost cursor-pointer font-mono uppercase">← Volver al dashboard</Link>
           <Link href="/llamadas" className="btn-ghost cursor-pointer font-mono uppercase">Llamadas</Link>
         </span>
-        <button onClick={() => signOut({ redirect: false })} className="inline-flex cursor-pointer items-center gap-2 rounded-control bg-destructive-soft px-4 py-2.5 font-semibold text-destructive ring-1 ring-destructive/25 transition hover:bg-destructive hover:text-primary-foreground" aria-label="Cerrar sesión"><span aria-hidden="true">⎋</span> Cerrar sesión</button>
+        <button onClick={() => signOut({ redirect: false })}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-control bg-destructive-soft px-4 py-2.5 font-semibold text-destructive ring-1 ring-destructive/25 transition hover:bg-destructive hover:text-primary-foreground"
+          aria-label="Cerrar sesión">
+          <span aria-hidden="true">⎋</span> Cerrar sesión
+        </button>
       </header>
       <p className="mt-8 font-mono text-caption uppercase tracking-[.3em] text-primary">Coordinación · Equipo de soporte</p>
       <h1 className="mt-3 font-display text-5xl leading-tight">Cómo van los agentes</h1>
       <p className="mt-3 max-w-2xl text-muted-foreground">
-        Carga, resueltas, fuera de SLA, reaperturas, tiempo medio y gestiones
-        realizadas por cada persona. Una gestión es un comentario, un cambio de
-        estado o prioridad, una asignación, una reapertura o un envío gestionado.
-        Las llamadas registradas se cuentan aparte por agente.
+        Resumen limpio por agente, pensado para equipos grandes: busca, filtra
+        y ordena, y pulsa «Ver» para abrir todo el detalle de cada persona.
+        Los totales son del equipo completo, aunque filtres o pagines.
       </p>
       {error && <p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
-      {!datos && !error && <CoordinacionSkeleton />}
+      {!datos && !error && <CoordinacionSkeleton vista={vista} />}
       {datos && t && (
         <>
           <section aria-label="Totales del equipo" className="mt-8 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
             {([
-              ["Gestiones", t.gestiones],
-              ["Activas", t.activas],
-              ["Resueltas", t.resueltas],
-              ["Fuera de SLA", t.fueraSla],
-              ["Sin asignar", t.sinAsignar],
+              ["Gestiones", t.gestiones], ["Activas", t.activas], ["Resueltas", t.resueltas],
+              ["Fuera de SLA", t.fueraSla], ["Sin asignar", t.sinAsignar],
               ["Tiempo medio", formatearDuracion(t.tiempoMedioMs)],
             ] as [string, string | number][]).map(([k, v]) => (
               <div key={k} className="card flex min-h-32 flex-col justify-between p-4">
@@ -121,59 +233,159 @@ export default function Coordinacion() {
             ))}
           </section>
           <p className="mt-3 font-mono text-caption uppercase tracking-widest text-muted-foreground">
-            {t.agentes} personas en el equipo · {t.incidencias} incidencias · {t.reaperturas} reaperturas · {t.llamadas} llamadas registradas ({t.llamadasResueltas} resueltas en llamada) · {t.rellamadasPendientes} rellamadas pendientes · última actividad {fecha(t.ultimaActividad)}
+            {plural(t.agentes, "persona", "personas")} en el equipo · {plural(t.incidencias, "incidencia")} ·{" "}
+            {plural(t.reaperturas, "reapertura")} · {plural(t.llamadas, "llamada registrada", "llamadas registradas")}{" "}
+            ({plural(t.llamadasResueltas, "resuelta en llamada", "resueltas en llamada")}) ·{" "}
+            {plural(t.rellamadasPendientes, "rellamada pendiente", "rellamadas pendientes")} · última actividad {fecha(t.ultimaActividad)}
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Agentes</h2>
-            <span className="inline-flex items-center gap-2">
-              <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="orden-agentes">Ordenar por</label>
-              <select id="orden-agentes" value={criterio} onChange={(e) => setCriterio(e.target.value as CriterioOrden)}
-                className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground">
-                {CRITERIOS_ORDEN.map((c) => <option key={c.id} value={c.id}>{c.etiqueta}</option>)}
-              </select>
-            </span>
+          <div className="sticky top-0 z-20 mt-8 grid gap-3 rounded-card bg-background/95 p-3 ring-1 ring-border backdrop-blur">
+            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:items-end">
+              <div>
+                <label className="label" htmlFor="buscar-agentes">Buscar agentes</label>
+                <input id="buscar-agentes" value={busqueda}
+                  onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }}
+                  placeholder="Nombre, usuario o rol…" className="input" />
+              </div>
+              <div>
+                <label className="label" htmlFor="filtro-agentes">Filtro</label>
+                <select id="filtro-agentes" value={filtro}
+                  onChange={(e) => { setFiltro(e.target.value); setPagina(1); }}
+                  className="w-full cursor-pointer rounded-control border border-border bg-card px-3 py-3 text-sm font-semibold text-foreground lg:w-auto">
+                  {FILTROS_AGENTES.map((f) => <option key={f.id} value={f.id}>{f.etiqueta}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="orden-agentes">Ordenar por</label>
+                <select id="orden-agentes" value={criterio}
+                  onChange={(e) => { setCriterio(e.target.value as CriterioOrden); setPagina(1); }}
+                  className="w-full cursor-pointer rounded-control border border-border bg-card px-3 py-3 text-sm font-semibold text-foreground lg:w-auto">
+                  {CRITERIOS_ORDEN.map((c) => <option key={c.id} value={c.id}>{c.etiqueta}</option>)}
+                </select>
+              </div>
+              <SelectorVista vista={vista} onVista={cambiarVista} />
+            </div>
+            {(hayFiltros || cargandoLista) && (
+              <p className="flex flex-wrap items-center gap-3">
+                {hayFiltros && (
+                  <button type="button" onClick={limpiar} className="cursor-pointer text-sm font-semibold text-primary">
+                    Limpiar filtros
+                  </button>
+                )}
+                {cargandoLista && (
+                  <span className="flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                    <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Actualizando" /> Actualizando…
+                  </span>
+                )}
+              </p>
+            )}
           </div>
 
-          {agentes.length === 0 && (
-            <p className="card mt-4 p-5 text-muted-foreground">Todavía no hay agentes, coordinadores ni admin en el equipo.</p>
+          {agentes.length === 0 ? (
+            <div className="card mt-4 grid gap-3 p-6 text-center">
+              <p className="font-display text-2xl">{hayFiltros ? "Ningún agente coincide" : "Todavía no hay agentes"}</p>
+              <p className="text-muted-foreground">
+                {hayFiltros ? "Prueba con otra búsqueda o limpia los filtros." : "Cuando haya agentes, coordinadores o admin aparecerán aquí."}
+              </p>
+              {hayFiltros && <button type="button" onClick={limpiar} className="btn-ghost mx-auto cursor-pointer">Limpiar filtros</button>}
+            </div>
+          ) : vista === "tabla" ? (
+            <div className="card mt-4 overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3">#</th>
+                    <th scope="col" className="px-4 py-3">Agente</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3">Gestiones</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3">Activas</th>
+                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 md:table-cell">Resueltas</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3">Fuera de SLA</th>
+                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Llamadas</th>
+                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Rellamadas</th>
+                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 xl:table-cell">Tiempo medio</th>
+                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 xl:table-cell">Última actividad</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agentes.map((a, i) => (
+                    <tr key={a.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-caption text-primary">
+                        {String((pagination.page - 1) * pagination.pageSize + i + 1).padStart(2, "0")}
+                      </td>
+                      <td className="max-w-xs px-4 py-3">
+                        <p className="truncate font-semibold" title={a.nombre}>{a.nombre}</p>
+                        <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                          {a.usuario ?? "sin usuario"} · {a.rol}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 font-mono">{a.gestiones}</td>
+                      <td className="px-4 py-3 font-mono">{a.activas}</td>
+                      <td className="hidden px-4 py-3 font-mono md:table-cell">{a.resueltas}</td>
+                      <td className="px-4 py-3">
+                        {a.fueraSla > 0
+                          ? <span className="pill whitespace-nowrap bg-destructive text-primary-foreground">{a.fueraSla} fuera de SLA</span>
+                          : <span className="font-mono text-muted-foreground">0</span>}
+                      </td>
+                      <td className="hidden px-4 py-3 font-mono lg:table-cell">{a.llamadas}</td>
+                      <td className="hidden px-4 py-3 font-mono lg:table-cell">{a.rellamadasPendientes}</td>
+                      <td className="hidden whitespace-nowrap px-4 py-3 font-mono xl:table-cell">{formatearDuracion(a.tiempoMedioMs)}</td>
+                      <td className="hidden whitespace-nowrap px-4 py-3 font-mono text-caption text-muted-foreground xl:table-cell">{fecha(a.ultimaActividad)}</td>
+                      <td className="px-4 py-3">
+                        <button type="button" onClick={() => setAgenteAbierto(a)}
+                          className="btn-primary cursor-pointer px-4 py-2 text-sm"
+                          aria-label={`Ver detalle de ${a.nombre}`}>
+                          Ver
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <section className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Agentes en tarjetas">
+              {agentes.map((a, i) => (
+                <article key={a.id} className="card grid content-start gap-3 p-5">
+                  <header className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-caption text-primary">
+                      {String((pagination.page - 1) * pagination.pageSize + i + 1).padStart(2, "0")}
+                    </span>
+                    <h3 className="min-w-0 flex-1 truncate text-h3" title={a.nombre}>{a.nombre}</h3>
+                    <span className="pill bg-accent-soft text-accent">{a.rol}</span>
+                    {a.fueraSla > 0 && <span className="pill bg-destructive text-primary-foreground">{a.fueraSla} fuera de SLA</span>}
+                  </header>
+                  <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                    {a.usuario ?? "sin usuario"} · última actividad {fecha(a.ultimaActividad)}
+                  </p>
+                  <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
+                    <Metrica etiqueta="Gestiones" valor={a.gestiones} />
+                    <Metrica etiqueta="Activas" valor={a.activas} />
+                    <Metrica etiqueta="Resueltas" valor={a.resueltas} />
+                    <Metrica etiqueta="Llamadas" valor={a.llamadas} />
+                    <Metrica etiqueta="Rellamadas" valor={a.rellamadasPendientes} />
+                    <Metrica etiqueta="Tiempo medio" valor={formatearDuracion(a.tiempoMedioMs)} />
+                  </div>
+                  <div className="border-t border-border pt-3">
+                    <button type="button" onClick={() => setAgenteAbierto(a)}
+                      className="btn-primary cursor-pointer px-4 py-2 text-sm"
+                      aria-label={`Ver detalle de ${a.nombre}`}>
+                      Ver
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </section>
           )}
-          <section className="mt-4 grid gap-4 lg:grid-cols-2">
-            {agentes.map((a, i) => (
-              <article key={a.id} className="card grid content-start gap-4 p-5">
-                <header className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-caption text-primary">{String(i + 1).padStart(2, "0")}</span>
-                  <h3 className="min-w-0 flex-1 truncate text-h3">{a.nombre}</h3>
-                  <span className="pill bg-accent-soft text-accent">{a.rol}</span>
-                  {a.fueraSla > 0 && <span className="pill bg-destructive text-primary-foreground">{a.fueraSla} fuera de SLA</span>}
-                </header>
-                <p className="-mt-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
-                  {a.usuario ?? "sin usuario"} · última actividad {fecha(a.ultimaActividad)}
-                </p>
-                <div className="grid grid-cols-3 gap-3 border-t border-border pt-4">
-                  <Metrica etiqueta="Gestiones" valor={a.gestiones} />
-                  <Metrica etiqueta="Activas" valor={a.activas} />
-                  <Metrica etiqueta="Resueltas" valor={a.resueltas} />
-                  <Metrica etiqueta="Asignadas" valor={a.asignadas} />
-                  <Metrica etiqueta="Abiertas" valor={a.abiertas} />
-                  <Metrica etiqueta="En curso" valor={a.enCurso} />
-                  <Metrica etiqueta="Fuera de SLA" valor={a.fueraSla} alerta={a.fueraSla > 0} />
-                  <Metrica etiqueta="Reaperturas" valor={a.reaperturas} />
-                  <Metrica etiqueta="Tiempo medio" valor={formatearDuracion(a.tiempoMedioMs)} />
-                  <Metrica etiqueta="Llamadas" valor={a.llamadas} />
-                  <Metrica etiqueta="Rellamadas" valor={a.rellamadasPendientes} />
-                  <Metrica etiqueta="Duración media" valor={a.duracionMediaLlamadaMin === null ? "—" : `${String(a.duracionMediaLlamadaMin).replace(".", ",")} min`} />
-                </div>
-                <p className="border-t border-border pt-3 font-mono text-caption uppercase tracking-widest text-muted-foreground">
-                  {a.comentarios} comentarios · {a.cambiosEstado} cambios de estado ·{" "}
-                  {a.asignaciones} asignaciones · {a.reaperturasRealizadas} reaperturas hechas ·{" "}
-                  {a.enviosGestionados} envíos gestionados · {a.llamadasResueltas} llamadas resueltas en llamada
-                  {a.cambiosPrioridad > 0 ? ` · ${a.cambiosPrioridad} cambios de prioridad` : ""}
-                </p>
-              </article>
-            ))}
-          </section>
+
+          <ControlesPaginacion pagination={pagination} sustantivo="agentes"
+            cargando={cargandoLista}
+            onPagina={setPagina}
+            onTamano={(n) => { setTamano(n); setPagina(1); }} />
         </>
+      )}
+      {agenteAbierto && (
+        <DetalleAgenteModal agente={agenteAbierto} onCerrar={() => setAgenteAbierto(null)} />
       )}
     </main>
   );
