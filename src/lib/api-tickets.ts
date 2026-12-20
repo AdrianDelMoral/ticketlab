@@ -34,15 +34,20 @@ export const prioridadDesdeApi = (p: string): Prioridad =>
 export const prioridadHaciaApi = (p: Prioridad): PrioridadApi =>
   ETIQUETA_A_PRIORIDAD[p];
 
-export interface UsuarioApi { id: string; name: string; email: string; role: string }
+export interface UsuarioApi { id: string; name: string; email: string; username?: string | null; role: string }
 export interface ComentarioApi {
   id: string; body: string; createdAt: string; author: UsuarioApi;
 }
+export interface ActividadApi {
+  id: string; type: string; description: string; createdAt: string;
+  author: UsuarioApi | null;
+}
 export interface TicketApi {
   id: string; number: number; title: string; description: string;
-  status: string; priority: string; creatorId: string;
+  status: string; priority: string; creatorId: string; createdAt?: string;
   creator: UsuarioApi; assignee: UsuarioApi | null;
   category: { id: string; name: string }; comments: ComentarioApi[];
+  activities?: ActividadApi[];
 }
 
 export function ticketDesdeApi(t: TicketApi): Ticket {
@@ -57,9 +62,15 @@ export function ticketDesdeApi(t: TicketApi): Ticket {
     prioridad: prioridadDesdeApi(t.priority),
     estado: estadoDesdeApi(t.status),
     tecnico: t.assignee?.name ?? "Sin asignar",
+    asignadoId: t.assignee?.id ?? null,
+    creadaEn: t.createdAt,
     comentarios: (t.comments ?? []).map((c) => ({
       id: c.id, ticketId: t.number, autor: c.author.name,
       texto: c.body, fecha: c.createdAt,
+    })),
+    actividades: (t.activities ?? []).map((a) => ({
+      id: a.id, tipo: a.type, descripcion: a.description,
+      autor: a.author?.name ?? "Sistema", fecha: a.createdAt,
     })),
   };
 }
@@ -109,4 +120,25 @@ export function validarComentario(b: Record<string, unknown>): Resultado<{ body:
   const body = texto(b.body);
   if (!body || body.length > 1000) return { ok: false, error: "El comentario es obligatorio (máx. 1000 caracteres)." };
   return { ok: true, datos: { body } };
+}
+
+export const ROLES_USUARIO_API = ["CLIENTE", "AGENTE", "COORDINADOR", "ADMIN"] as const;
+export type RolUsuarioApi = (typeof ROLES_USUARIO_API)[number];
+
+// Alta de usuario por el admin: usuario tipo nombre+apellidos
+// (minúsculas y números, p. ej. adelmor7), rol y contraseña inicial.
+export function validarNuevoUsuario(b: Record<string, unknown>): Resultado<{
+  name: string; username: string; role: RolUsuarioApi; password: string;
+}> {
+  const name = texto(b.name);
+  const username = texto(b.username).toLowerCase();
+  const role = texto(b.role).toUpperCase();
+  const password = typeof b.password === "string" ? b.password : "";
+  if (!name || name.length > 80) return { ok: false, error: "El nombre es obligatorio (máx. 80 caracteres)." };
+  if (!/^[a-z][a-z0-9]{2,19}$/.test(username))
+    return { ok: false, error: "El usuario debe ser tipo nombre y apellidos: minúsculas y números, de 3 a 20 caracteres (ej.: adelmor7)." };
+  if (!ROLES_USUARIO_API.includes(role as RolUsuarioApi)) return { ok: false, error: "Rol no válido." };
+  if (password.length < 8 || password.length > 128)
+    return { ok: false, error: "La contraseña inicial debe tener entre 8 y 128 caracteres." };
+  return { ok: true, datos: { name, username, role: role as RolUsuarioApi, password } };
 }

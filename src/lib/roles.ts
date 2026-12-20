@@ -13,6 +13,9 @@ export function rolDesdeApi(role: string | undefined | null): Rol {
   }
 }
 
+export const ROLES_ASIGNABLES_API = ["AGENTE", "TECNICO", "COORDINADOR", "ADMIN"] as const;
+export const esRolAsignableApi = (role: string | undefined | null) =>
+  (ROLES_ASIGNABLES_API as readonly string[]).includes(String(role ?? "").toUpperCase());
 export const puedeCambiarEstado = (rol: Rol) => rol !== "cliente";
 export const puedeReasignar = (rol: Rol) => rol === "coordinador" || rol === "admin";
 export const puedeBorrar = (rol: Rol, esCreador: boolean) =>
