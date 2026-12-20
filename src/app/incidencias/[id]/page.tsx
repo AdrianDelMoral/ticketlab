@@ -11,6 +11,9 @@ import PlantillasRespuesta from "@/components/PlantillasRespuesta";
 import { DetalleSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
 import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoResolucionMs } from "@/lib/resolucion";
+import type { RegistroLlamada } from "@/lib/model";
+import { llamadaDesdeApi, type LlamadaApi } from "@/lib/llamadas";
+import { ListaLlamadas } from "@/components/LlamadasUI";
 
 interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 const fecha = (iso?: string) =>
@@ -37,6 +40,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [estadoEnvio, setEstadoEnvio] = useState("PREPARANDO");
   const [seguimiento, setSeguimiento] = useState("");
   const [notaEnvio, setNotaEnvio] = useState("");
+  const [llamadas, setLlamadas] = useState<RegistroLlamada[] | null>(null);
 
   useEffect(() => {
     if (!session?.user) return;
@@ -45,6 +49,12 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "No se pudo cargar la incidencia."); return d as TicketApi; })
       .then((d) => { if (vivo) setTicket(ticketDesdeApi(d)); })
       .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar la incidencia."); });
+    if (rolDesdeApi((session.user as { role?: string }).role) !== "cliente") {
+      fetch(`/api/calls?ticketId=${encodeURIComponent(id)}`)
+        .then(async (r) => (r.ok ? r.json() : null))
+        .then((d) => { if (vivo && d) setLlamadas((d.calls as LlamadaApi[]).map(llamadaDesdeApi)); })
+        .catch(() => {});
+    }
     fetch("/api/users/assignable")
       .then(async (r) => (r.ok ? r.json() : null))
       .then((d) => { if (vivo && d) setAsignables(d.users as Asignable[]); })
@@ -166,6 +176,9 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                     {asignables.map((a) => <option key={a.id} value={a.id}>{a.nombre}{a.usuario ? ` (${a.usuario})` : ""} · {a.rol}</option>)}
                   </select>
                 </span>
+              )}
+              {user.rol !== "cliente" && ticket.apiId && (
+                <Link href={`/llamadas?incidencia=${ticket.apiId}`} className="btn-ghost cursor-pointer font-mono uppercase">Registrar llamada</Link>
               )}
               {puedeBorrar(user.rol, ticket.creadorId === user.id) && (
                 <button disabled={guardando} aria-busy={accionActual === "borrar"} onClick={borrar} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">{accionActual === "borrar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Borrando incidencia" /> Borrando…</> : "Borrar incidencia"}</button>
@@ -290,6 +303,24 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             )}
           </section>
 
+          {user.rol !== "cliente" && (
+            <section id="llamadas" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Llamadas vinculadas</h2>
+                {ticket.apiId && (
+                  <Link href={`/llamadas?incidencia=${ticket.apiId}`} className="cursor-pointer text-sm font-semibold text-primary">Registrar llamada →</Link>
+                )}
+              </div>
+              {llamadas === null ? (
+                <p className="text-muted-foreground">Cargando llamadas vinculadas…</p>
+              ) : llamadas.length === 0 ? (
+                <p className="text-muted-foreground">Todavía no hay llamadas registradas en esta incidencia.</p>
+              ) : (
+                <ListaLlamadas llamadas={llamadas} vacio="" />
+              )}
+            </section>
+          )}
+
           <section className="card mt-6 grid gap-3 p-6">
             <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Comentarios</h2>
             {ticket.comentarios.length === 0 && <p className="text-muted-foreground">Todavía no hay comentarios.</p>}
@@ -324,6 +355,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                   <option value="SLA">SLA</option>
                   <option value="REAPERTURA">Reaperturas</option>
                   <option value="ENVIO">Envíos</option>
+                  <option value="LLAMADA">Llamadas</option>
                 </select>
               </span>
             </div>
