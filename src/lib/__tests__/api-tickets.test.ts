@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   estadoDesdeApi, estadoHaciaApi, prioridadDesdeApi, prioridadHaciaApi,
-  ticketDesdeApi, validarComentario, validarNuevoTicket, validarPatchTicket,
+  ticketDesdeApi, validarComentario, validarNuevoTicket, validarNuevoUsuario, validarPatchTicket,
 } from "../api-tickets";
 
 describe("mapeo de enums API <-> etiquetas", () => {
@@ -50,5 +50,18 @@ describe("validación de la API", () => {
     expect(validarComentario({ body: "  Hola " }).ok).toBe(true);
     expect(validarComentario({ body: "" }).ok).toBe(false);
     expect(validarComentario({ body: "x".repeat(1001) }).ok).toBe(false);
+  });
+});
+
+describe("validarNuevoUsuario (panel de admin)", () => {
+  it("acepta usuario tipo nombre y apellidos con rol válido", () => {
+    const r = validarNuevoUsuario({ name: "Ana Pérez", username: "APerez3", role: "agente", password: "clave-inicial-1" });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.datos).toMatchObject({ username: "aperez3", role: "AGENTE" });
+  });
+  it("rechaza usuario con espacios, rol inválido y contraseña corta", () => {
+    expect(validarNuevoUsuario({ name: "Ana", username: "ana perez", role: "AGENTE", password: "clave-inicial-1" }).ok).toBe(false);
+    expect(validarNuevoUsuario({ name: "Ana", username: "aperez3", role: "JEFE", password: "clave-inicial-1" }).ok).toBe(false);
+    expect(validarNuevoUsuario({ name: "Ana", username: "aperez3", role: "AGENTE", password: "corta" }).ok).toBe(false);
   });
 });
