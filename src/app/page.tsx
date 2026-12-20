@@ -2,19 +2,52 @@
 import { useEffect, useState } from "react";
 import { categorias, usuariosDemo, type Ticket, type User } from "@/lib/model";
 import { ticketsDemo } from "@/lib/tickets";
-import { cambiarEstado, filtrarTickets, metricas } from "@/lib/ticket-utils";
+import { filtrarTickets, metricas } from "@/lib/ticket-utils";
+import { estadoHaciaApi, prioridadHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
 import { signIn, signOut, useSession } from "next-auth/react";
 const inicial: Ticket[] = ticketsDemo.map(t=>({...t,descripcion:"Incidencia de demostración.",comentarios:[]}));
 export default function Home(){
  const {data:session,status}=useSession(); const user:User|null=session?.user?{id:session.user.id||"",nombre:session.user.name||"",email:session.user.email||"",rol:String((session.user as {role?:string}).role||"CLIENTE").toLowerCase() as User["rol"]}:null; const [email,setEmail]=useState("tecnico@ticketlab.demo"); const [password,setPassword]=useState("demo1234"); const [error,setError]=useState("");
- const [tickets,setTickets]=useState<Ticket[]>(inicial);
+ const [tickets,setTickets]=useState<Ticket[]>([]);
  const [titulo,setTitulo]=useState(""); const [categoria,setCategoria]=useState("Acceso"); const [prioridad,setPrioridad]=useState<Ticket["prioridad"]>("Media");
  const [filtro,setFiltro]=useState("Todas"); const [busqueda,setBusqueda]=useState(""); const [aviso,setAviso]=useState(""); const [comentario,setComentario]=useState<Record<number,string>>({}); const [parallax,setParallax]=useState({x:0,y:0});
- useEffect(()=>{const t=localStorage.getItem("ticketlab-tickets"); if(t) setTickets(JSON.parse(t));},[]);
- useEffect(()=>{localStorage.setItem("ticketlab-tickets",JSON.stringify(tickets));},[tickets]);
+ const [cargando,setCargando]=useState(false); const [guardando,setGuardando]=useState(false); const [modoLocal,setModoLocal]=useState(false); const [errorApi,setErrorApi]=useState("");
+ useEffect(()=>{ if(!session?.user) return; let vivo=true; setCargando(true);
+   fetch("/api/tickets").then(async r=>{ if(!r.ok) throw new Error(); return r.json(); })
+   .then(d=>{ if(!vivo) return; if(d.source!=="postgresql") throw new Error(); setTickets((d.tickets as TicketApi[]).map(ticketDesdeApi)); setModoLocal(false); setErrorApi(""); })
+   .catch(()=>{ if(!vivo) return; setTickets(inicial); setModoLocal(true); setErrorApi("No se pudo conectar con la API: estás en modo local de demostración y los cambios no se guardan en el servidor."); })
+   .finally(()=>{ if(vivo) setCargando(false); });
+   return ()=>{vivo=false;};
+ },[session?.user?.id]);
  async function entrar(e:React.FormEvent){e.preventDefault(); const r=await signIn("credentials",{email,password,redirect:false}); if(r?.error) setError("Email o contraseña incorrectos.");}
  function salir(){signOut({redirect:false});}
- function crear(e:React.FormEvent){e.preventDefault(); if(!titulo.trim()||!user) return; setTickets([{id:Math.max(0,...tickets.map(t=>t.id))+1,titulo,descripcion:"",cliente:user.nombre,categoria,prioridad,estado:"Abierta",tecnico:"Sin asignar",comentarios:[]},...tickets]); setTitulo(""); setAviso("Incidencia creada.");}
+ async function llamar(url:string,method:string,body:unknown):Promise<TicketApi|null>{
+   const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok) throw new Error(d.error||"La API devolvió un error.");
+   return method==="DELETE"?null:(d as TicketApi);
+ }
+ function fallo(e:unknown){ setErrorApi(e instanceof Error?e.message:"Algo falló al guardar. Inténtalo de nuevo."); }
+ async function crear(e:React.FormEvent){e.preventDefault(); if(!titulo.trim()||!user||guardando) return;
+   if(modoLocal){ setTickets([{id:Math.max(0,...tickets.map(t=>t.id))+1,titulo,descripcion:"",cliente:user.nombre,categoria,prioridad,estado:"Abierta",tecnico:"Sin asignar",comentarios:[]},...tickets]); setTitulo(""); setAviso("Incidencia creada en modo local."); return; }
+   setGuardando(true); setErrorApi("");
+   try{ const t=await llamar("/api/tickets","POST",{title:titulo,description:"",category:categoria,priority:prioridadHaciaApi(prioridad)}); if(t) setTickets([ticketDesdeApi(t),...tickets]); setTitulo(""); setAviso("Incidencia creada y guardada en PostgreSQL."); }
+   catch(err){ fallo(err); } finally{ setGuardando(false); } }
+ async function cambiarEstadoApi(t:Ticket,estado:Ticket["estado"]){ if(guardando) return;
+   if(modoLocal||!t.apiId){ setTickets(tickets.map(x=>x.id===t.id?{...x,estado,tecnico:user?.nombre??x.tecnico}:x)); setAviso(`Incidencia #${t.id} ahora está ${estado}.`); return; }
+   setGuardando(true); setErrorApi("");
+   try{ const r=await llamar("/api/tickets","PATCH",{id:t.apiId,status:estadoHaciaApi(estado),assigneeId:user?.id||undefined}); if(r) setTickets(tickets.map(x=>x.id===t.id?ticketDesdeApi(r):x)); setAviso(`Incidencia #${t.id} ahora está ${estado}.`); }
+   catch(err){ fallo(err); } finally{ setGuardando(false); } }
+ async function borrar(t:Ticket){ if(guardando) return;
+   if(modoLocal||!t.apiId){ setTickets(tickets.filter(x=>x.id!==t.id)); setAviso(`Incidencia #${t.id} borrada en modo local.`); return; }
+   setGuardando(true); setErrorApi("");
+   try{ await llamar("/api/tickets","DELETE",{id:t.apiId}); setTickets(tickets.filter(x=>x.id!==t.id)); setAviso(`Incidencia #${t.id} borrada.`); }
+   catch(err){ fallo(err); } finally{ setGuardando(false); } }
+ async function comentar(t:Ticket){ const texto=(comentario[t.id]||"").trim(); if(!texto||!user||guardando) return;
+   if(modoLocal||!t.apiId){ setTickets(tickets.map(x=>x.id===t.id?{...x,comentarios:[...x.comentarios,{id:crypto.randomUUID(),ticketId:t.id,autor:user.nombre,texto,fecha:new Date().toISOString()}]}:x)); setComentario({...comentario,[t.id]:""}); setAviso(`Comentario añadido a #${t.id} en modo local.`); return; }
+   setGuardando(true); setErrorApi("");
+   try{ const r=await llamar(`/api/tickets/${t.apiId}/comments`,"POST",{body:texto}); if(r) setTickets(tickets.map(x=>x.id===t.id?ticketDesdeApi(r):x)); setComentario({...comentario,[t.id]:""}); setAviso(`Comentario añadido a #${t.id}.`); }
+   catch(err){ fallo(err); } finally{ setGuardando(false); } }
  const visibles=filtrarTickets(tickets,busqueda,filtro); const m=metricas(tickets);
  if(status==="loading") return <main className="mx-auto max-w-xl px-5 py-16"><p>Cargando sesión…</p></main>;
  if(!user) return <main onMouseMove={e=>setParallax({x:(e.clientX/innerWidth-.5)*18,y:(e.clientY/innerHeight-.5)*12})} className="relative min-h-screen overflow-hidden px-5 py-10 lg:px-16">
@@ -38,17 +71,19 @@ export default function Home(){
   <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-primary">TicketLab</p><h1 className="text-h1">Hola, {user.nombre} <span className="text-base font-semibold text-primary">({user.rol})</span></h1></div><button onClick={salir} className="inline-flex cursor-pointer items-center gap-2 rounded-control bg-destructive-soft px-4 py-2.5 font-semibold text-destructive ring-1 ring-destructive/25 transition hover:bg-destructive hover:text-primary-foreground" aria-label="Cerrar sesión"><span aria-hidden="true">⎋</span> Cerrar sesión</button></header>
   <section className="mt-8 grid gap-4 sm:grid-cols-5">{[["Total",m.total],["Abiertas",m.abiertas],["En curso",m.enCurso],["Resueltas",m.resueltas],["Altas sin resolver",m.altas]].map(([k,v])=><div key={k} className="card flex min-h-32 flex-col justify-between p-4"><p className="whitespace-nowrap text-xs font-mono uppercase tracking-wide text-muted-foreground lg:text-[11px] xl:text-xs">{k}</p><p className="mt-1 text-h1">{v}</p></div>)}</section>
   {aviso&&<p role="status" className="mt-4 rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
+  {errorApi&&<p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{errorApi}</p>}
+  {cargando&&<p role="status" className="mt-4 font-mono text-caption uppercase tracking-widest text-muted-foreground">Cargando incidencias desde PostgreSQL…</p>}
   <div className="mt-6"><label className="label" htmlFor="buscar">Buscar incidencias</label><input id="buscar" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Título, cliente, categoría, técnico o número…" className="input"/></div>
   <form onSubmit={crear} className="card mt-8 grid gap-4 p-5 sm:grid-cols-2">
    <div className="sm:col-span-2"><label className="label" htmlFor="titulo">Nueva incidencia</label><input id="titulo" value={titulo} onChange={e=>setTitulo(e.target.value)} placeholder="Ej.: No puedo acceder a mi cuenta" className="input"/></div>
    <div><label className="label" htmlFor="categoria">Categoría</label><select id="categoria" value={categoria} onChange={e=>setCategoria(e.target.value)} className="input">{categorias.map(c=><option key={c.id}>{c.nombre}</option>)}</select></div>
    <div><label className="label" htmlFor="prioridad">Prioridad</label><select id="prioridad" value={prioridad} onChange={e=>setPrioridad(e.target.value as Ticket["prioridad"])} className="input"><option>Baja</option><option>Media</option><option>Alta</option></select></div>
-   <button className="btn-primary sm:col-span-2">Crear incidencia</button>
+   <button disabled={guardando} className="btn-primary cursor-pointer sm:col-span-2 disabled:cursor-not-allowed disabled:opacity-60">{guardando?"Guardando…":"Crear incidencia"}</button>
   </form>
   <div className="mt-6 flex gap-2">{["Todas","Abierta","En curso","Resuelta"].map(f=><button key={f} onClick={()=>setFiltro(f)} className={`rounded-full px-4 py-2 text-sm font-semibold ${filtro===f?"bg-primary text-primary-foreground":"bg-card"}`}>{f}</button>)}</div>
-  <section className="mt-4 card overflow-hidden">{visibles.map(t=><article key={t.id} className="flex flex-wrap items-center gap-3 border-b p-5 last:border-0"><span className="font-mono text-caption font-mono uppercase tracking-widest text-muted-foreground-foreground">#{t.id}</span><div className="min-w-52 flex-1"><h2 className="font-semibold">{t.titulo}</h2><p className="text-caption font-mono uppercase tracking-widest text-muted-foreground-foreground">{t.cliente} · {t.categoria} · {t.tecnico}</p></div><span className={`pill ${t.estado==="Resuelta"?"bg-success-soft text-success":t.estado==="En curso"?"bg-info-soft text-info":"bg-warning-soft text-warning"}`}>{t.estado}</span><span className={`pill ${t.prioridad==="Alta"?"bg-destructive-soft text-destructive":t.prioridad==="Media"?"bg-warning-soft text-warning":"bg-accent-soft text-accent"}`}>{t.prioridad}</span>
-   {user.rol!=="cliente"&&<select value={t.estado} aria-label="Estado" onChange={e=>{setTickets(tickets.map(x=>x.id===t.id?cambiarEstado(x,e.target.value as Ticket["estado"],user.nombre):x)); setAviso(`Incidencia #${t.id} ahora está ${e.target.value}.`);}} className="w-auto rounded-control border border-border bg-card cursor-pointer px-3 py-2 text-sm font-semibold text-foreground"><option>Abierta</option><option>En curso</option><option>Resuelta</option></select>}
-   {(user.rol==="admin"||t.cliente===user.nombre)&&<button onClick={()=>setTickets(tickets.filter(x=>x.id!==t.id))} className="text-sm font-semibold text-destructive">Borrar</button>}
-  <div className="w-full border-t border-border pt-3">{t.comentarios.map(c=><p key={c.id} className="text-sm"><strong>{c.autor}:</strong> {c.texto}</p>)}<form className="mt-2 flex gap-2" onSubmit={e=>{e.preventDefault(); const texto=(comentario[t.id]||"").trim(); if(!texto) return; setTickets(tickets.map(x=>x.id===t.id?{...x,comentarios:[...x.comentarios,{id:crypto.randomUUID(),ticketId:t.id,autor:user.nombre,texto,fecha:new Date().toISOString()}]}:x)); setComentario({...comentario,[t.id]:""}); setAviso(`Comentario añadido a #${t.id}.`);}}><input value={comentario[t.id]||""} onChange={e=>setComentario({...comentario,[t.id]:e.target.value})} placeholder="Añadir comentario…" className="input" aria-label={`Comentario en incidencia ${t.id}`}/><button className="btn-ghost shrink-0">Comentar</button></form></div></article>)}</section>
+  <section className="mt-4 card overflow-hidden">{!cargando&&visibles.length===0&&<p className="p-5 text-muted-foreground">No hay incidencias que coincidan. Crea la primera arriba.</p>}{visibles.map(t=><article key={t.id} className="flex flex-wrap items-center gap-3 border-b p-5 last:border-0"><span className="font-mono text-caption font-mono uppercase tracking-widest text-muted-foreground-foreground">#{t.id}</span><div className="min-w-52 flex-1"><h2 className="font-semibold">{t.titulo}</h2><p className="text-caption font-mono uppercase tracking-widest text-muted-foreground-foreground">{t.cliente} · {t.categoria} · {t.tecnico}</p></div><span className={`pill ${t.estado==="Resuelta"?"bg-success-soft text-success":t.estado==="En curso"?"bg-info-soft text-info":"bg-warning-soft text-warning"}`}>{t.estado}</span><span className={`pill ${t.prioridad==="Alta"?"bg-destructive-soft text-destructive":t.prioridad==="Media"?"bg-warning-soft text-warning":"bg-accent-soft text-accent"}`}>{t.prioridad}</span>
+   {user.rol!=="cliente"&&<select value={t.estado} aria-label="Estado" disabled={guardando} onChange={e=>cambiarEstadoApi(t,e.target.value as Ticket["estado"])} className="w-auto rounded-control border border-border bg-card cursor-pointer px-3 py-2 text-sm font-semibold text-foreground"><option>Abierta</option><option>En curso</option><option>Resuelta</option></select>}
+   {(user.rol==="admin"||t.creadorId===user.id||(modoLocal&&t.cliente===user.nombre))&&<button disabled={guardando} onClick={()=>borrar(t)} className="cursor-pointer text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">Borrar</button>}
+  <div className="w-full border-t border-border pt-3">{t.comentarios.map(c=><p key={c.id} className="text-sm"><strong>{c.autor}:</strong> {c.texto}</p>)}<form className="mt-2 flex gap-2" onSubmit={e=>{e.preventDefault(); comentar(t);}}><input value={comentario[t.id]||""} onChange={e=>setComentario({...comentario,[t.id]:e.target.value})} placeholder="Añadir comentario…" className="input" aria-label={`Comentario en incidencia ${t.id}`}/><button disabled={guardando} className="btn-ghost shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">Comentar</button></form></div></article>)}</section>
  </main>;
 }
