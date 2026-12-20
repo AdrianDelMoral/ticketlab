@@ -8,6 +8,7 @@ import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-ticket
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { fueraDeSla } from "@/lib/ticket-utils";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
+import { DetalleSkeleton, SesionSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
 import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoResolucionMs } from "@/lib/resolucion";
 
@@ -28,6 +29,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [aviso, setAviso] = useState("");
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [accionActual, setAccion] = useState("");
   const [filtroHistorico, setFiltroHistorico] = useState("TODOS");
   const [motivoReapertura, setMotivoReapertura] = useState("SIGUE_FALLANDO");
   const [detalleReapertura, setDetalleReapertura] = useState("");
@@ -56,52 +58,52 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
     if (!r.ok) throw new Error(d.error || "La API devolvió un error.");
     return method === "DELETE" ? null : (d as TicketApi);
   }
-  async function accion(fn: () => Promise<void>) {
+  async function accion(nombre: string, fn: () => Promise<void>) {
     if (guardando) return;
-    setGuardando(true); setError("");
+    setGuardando(true); setAccion(nombre); setError("");
     try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Algo falló al guardar."); }
-    finally { setGuardando(false); }
+    finally { setGuardando(false); setAccion(""); }
   }
-  const cambiarEstado = (estado: Ticket["estado"]) => ticket && accion(async () => {
+  const cambiarEstado = (estado: Ticket["estado"]) => ticket && accion("estado", async () => {
     const r = await llamar("/api/tickets", "PATCH", { id: ticket.apiId, status: estadoHaciaApi(estado), assigneeId: user?.id || undefined });
     if (r) setTicket(ticketDesdeApi(r));
     setAviso(`Incidencia #${ticket.id} ahora está ${estado}.`);
   });
-  const asignar = (assigneeId: string | null) => ticket && accion(async () => {
+  const asignar = (assigneeId: string | null) => ticket && accion("asignar", async () => {
     const persona = asignables.find((a) => a.id === assigneeId);
     const r = await llamar("/api/tickets", "PATCH", { id: ticket.apiId, assigneeId });
     if (r) setTicket(ticketDesdeApi(r));
     setAviso(assigneeId ? `Incidencia #${ticket.id} asignada a ${persona?.nombre}.` : `Incidencia #${ticket.id} sin asignar.`);
   });
-  const comentar = () => ticket && comentario.trim() && accion(async () => {
+  const comentar = () => ticket && comentario.trim() && accion("comentar", async () => {
     const r = await llamar(`/api/tickets/${ticket.apiId}/comments`, "POST", { body: comentario.trim() });
     if (r) setTicket(ticketDesdeApi(r));
     setComentario("");
     setAviso(`Comentario añadido a #${ticket.id}.`);
   });
-  const reabrir = () => ticket && accion(async () => {
+  const reabrir = () => ticket && accion("reabrir", async () => {
     const r = await llamar(`/api/tickets/${ticket.apiId}/reopen`, "POST", { motivo: motivoReapertura, detalle: detalleReapertura.trim() });
     if (r) setTicket(ticketDesdeApi(r));
     setDetalleReapertura("");
     setAviso(`Incidencia #${ticket.id} reabierta. Queda registrado el motivo en el histórico.`);
   });
-  const crearEnvio = () => ticket && accion(async () => {
+  const crearEnvio = () => ticket && accion("crear-envio", async () => {
     const r = await llamar(`/api/tickets/${ticket.apiId}/shipments`, "POST", { type: tipoEnvio, status: estadoEnvio, tracking: seguimiento.trim(), note: notaEnvio.trim() });
     if (r) setTicket(ticketDesdeApi(r));
     setSeguimiento(""); setNotaEnvio("");
     setAviso(`Envío de ${etiquetaTipoEnvio(tipoEnvio).toLowerCase()} registrado en #${ticket.id}.`);
   });
-  const cambiarEnvio = (envioId: string, status: string) => ticket && accion(async () => {
+  const cambiarEnvio = (envioId: string, status: string) => ticket && accion(`envio-${envioId}`, async () => {
     const r = await llamar(`/api/shipments/${envioId}`, "PATCH", { status });
     if (r) setTicket(ticketDesdeApi(r));
     setAviso(`Envío actualizado a ${etiquetaEstadoEnvio(status)}.`);
   });
-  const borrar = () => ticket && accion(async () => {
+  const borrar = () => ticket && accion("borrar", async () => {
     await llamar("/api/tickets", "DELETE", { id: ticket.apiId });
     router.push("/");
   });
 
-  if (status === "loading") return <main className="mx-auto max-w-3xl px-5 py-16"><p>Cargando sesión…</p></main>;
+  if (status === "loading") return <SesionSkeleton ancho="max-w-3xl" />;
   if (!user) return (
     <main className="mx-auto max-w-3xl px-5 py-16">
       <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
@@ -119,7 +121,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
       </header>
       {aviso && <p role="status" className="mt-4 rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
       {error && <p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
-      {!ticket && !error && <p role="status" className="mt-8 font-mono text-caption uppercase tracking-widest text-muted-foreground">Cargando incidencia desde PostgreSQL…</p>}
+      {!ticket && !error && <DetalleSkeleton />}
       {ticket && (
         <>
           <section className="card mt-6 grid gap-4 p-6">
@@ -142,7 +144,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               {puedeCambiarEstado(user.rol) && (
                 <span className="inline-flex items-center gap-2">
                   <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="detalle-estado">Estado</label>
-                  <select id="detalle-estado" value={ticket.estado} disabled={guardando} onChange={(e) => cambiarEstado(e.target.value as Ticket["estado"])} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+                  {accionActual === "estado" && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando estado" />}<select id="detalle-estado" value={ticket.estado} aria-busy={accionActual === "estado"} disabled={guardando} onChange={(e) => cambiarEstado(e.target.value as Ticket["estado"])} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
                     <option>Abierta</option><option>En curso</option><option>Resuelta</option>
                   </select>
                 </span>
@@ -150,14 +152,14 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               {puedeReasignar(user.rol) && (
                 <span className="inline-flex items-center gap-2">
                   <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="detalle-asignar">Asignar a</label>
-                  <select id="detalle-asignar" value={ticket.asignadoId ?? ""} disabled={guardando} onChange={(e) => asignar(e.target.value || null)} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+                  {accionActual === "asignar" && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando asignación" />}<select id="detalle-asignar" value={ticket.asignadoId ?? ""} aria-busy={accionActual === "asignar"} disabled={guardando} onChange={(e) => asignar(e.target.value || null)} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
                     <option value="">Sin asignar</option>
                     {asignables.map((a) => <option key={a.id} value={a.id}>{a.nombre}{a.usuario ? ` (${a.usuario})` : ""} · {a.rol}</option>)}
                   </select>
                 </span>
               )}
               {puedeBorrar(user.rol, ticket.creadorId === user.id) && (
-                <button disabled={guardando} onClick={borrar} className="cursor-pointer text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">Borrar incidencia</button>
+                <button disabled={guardando} aria-busy={accionActual === "borrar"} onClick={borrar} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">{accionActual === "borrar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Borrando incidencia" /> Borrando…</> : "Borrar incidencia"}</button>
               )}
             </div>
           </section>
@@ -178,7 +180,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                   <input id="detalle-reapertura" value={detalleReapertura} onChange={(e) => setDetalleReapertura(e.target.value)} placeholder="Ej.: sigue sin imprimir tras reiniciar" className="input" />
                 </div>
               </div>
-              <button disabled={guardando} onClick={reabrir} className="btn-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">Reabrir incidencia</button>
+              <button disabled={guardando} aria-busy={accionActual === "reabrir"} onClick={reabrir} className="btn-primary inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">{accionActual === "reabrir" ? <><Spinner etiqueta="Reabriendo incidencia" /> Reabriendo…</> : "Reabrir incidencia"}</button>
             </section>
           )}
 
@@ -197,7 +199,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 {user.rol !== "cliente" && (
                   <span className="inline-flex items-center gap-2">
                     <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor={`envio-${e.id}`}>Estado</label>
-                    <select id={`envio-${e.id}`} value={e.estado} disabled={guardando} onChange={(ev) => cambiarEnvio(e.id, ev.target.value)} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+                    {accionActual === `envio-${e.id}` && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando envío" />}<select id={`envio-${e.id}`} value={e.estado} aria-busy={accionActual === `envio-${e.id}`} disabled={guardando} onChange={(ev) => cambiarEnvio(e.id, ev.target.value)} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
                       {ESTADOS_ENVIO.map((x) => <option key={x.id} value={x.id}>{x.etiqueta}</option>)}
                     </select>
                   </span>
@@ -226,7 +228,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                   <label className="label" htmlFor="nota-envio">Nota</label>
                   <input id="nota-envio" value={notaEnvio} onChange={(e) => setNotaEnvio(e.target.value)} placeholder="Ej.: router de sustitución" className="input" />
                 </div>
-                <button disabled={guardando} className="btn-ghost cursor-pointer sm:col-span-2 disabled:cursor-not-allowed disabled:opacity-60">Registrar envío</button>
+                <button disabled={guardando} aria-busy={accionActual === "crear-envio"} className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 sm:col-span-2 disabled:cursor-not-allowed disabled:opacity-60">{accionActual === "crear-envio" ? <><Spinner etiqueta="Registrando envío" /> Guardando…</> : "Registrar envío"}</button>
               </form>
             )}
           </section>
@@ -245,7 +247,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             )}
             <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); comentar(); }}>
               <input value={comentario} onChange={(e) => setComentario(e.target.value)} placeholder="Añadir comentario…" className="input" aria-label="Nuevo comentario" />
-              <button disabled={guardando} className="btn-ghost shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">Comentar</button>
+              <button disabled={guardando} aria-busy={accionActual === "comentar"} className="btn-ghost inline-flex shrink-0 cursor-pointer items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">{accionActual === "comentar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Enviando comentario" /> Enviando…</> : "Comentar"}</button>
             </form>
           </section>
 
