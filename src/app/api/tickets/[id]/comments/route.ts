@@ -18,7 +18,7 @@ export async function POST(
   const ticket = await prisma.ticket.findUnique({ where: { id }, select: { id: true } });
   if (!ticket) return NextResponse.json({ error: "Incidencia no encontrada." }, { status: 404 });
   await prisma.comment.create({
-    data: { body: v.datos.body, ticketId: id, authorId: session.user.id },
+    data: { body: v.datos.body, ticketId: id, authorId: session.user.id! },
     include: { author: usuarioPublicoSelect },
   });
   const actualizado = await prisma.ticket.findUnique({ where: { id }, include: ticketInclude });
