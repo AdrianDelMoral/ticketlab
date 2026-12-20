@@ -10,11 +10,17 @@ for (const [id,name,email,role,username] of users) {
   // El admin adelmor7 no lleva contraseña demo: la fija Adrián desde la app
   // con sesión admin de GitHub. El seed nunca sobrescribe su contraseña.
   const esAdmin = role === "ADMIN";
-  await prisma.user.upsert({
-    where:{email},
-    update:{name,role,username,...(esAdmin?{}:{passwordHash:HASH_DEMO})},
-    create:{id,name,email,role,username,passwordHash:esAdmin?null:HASH_DEMO},
+  const datos = {name,role,username,...(esAdmin?{}:{passwordHash:HASH_DEMO})};
+  // Idempotente aunque ya exista una fila con otro id/email (p. ej. el
+  // admin creado al entrar con GitHub): buscar por id, email o usuario.
+  const existente = await prisma.user.findFirst({
+    where:{OR:[{id},{email},{username}]},
   });
+  if (existente) {
+    await prisma.user.update({where:{id:existente.id},data:datos});
+  } else {
+    await prisma.user.create({data:{id,email,...datos,passwordHash:esAdmin?null:HASH_DEMO}});
+  }
 }
 const categorias = {};
 for (const name of ["Acceso","Hardware","Aplicación","Cuenta","Red","Software","Cuentas"])
