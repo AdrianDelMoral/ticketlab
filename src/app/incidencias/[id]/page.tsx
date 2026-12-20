@@ -8,7 +8,7 @@ import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-ticket
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { infoSla } from "@/lib/ticket-utils";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
-import { DetalleSkeleton, SesionSkeleton, Spinner } from "@/components/Cargando";
+import { DetalleSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
 import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoResolucionMs } from "@/lib/resolucion";
 
@@ -104,7 +104,11 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   });
 
   const slaTicket = ticket ? infoSla(ticket) : null;
-  if (status === "loading") return <SesionSkeleton ancho="max-w-3xl" />;
+  if (status === "loading") return (
+    <main className="mx-auto max-w-3xl px-5 py-10">
+      <DetalleSkeleton />
+    </main>
+  );
   if (!user) return (
     <main className="mx-auto max-w-3xl px-5 py-16">
       <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
