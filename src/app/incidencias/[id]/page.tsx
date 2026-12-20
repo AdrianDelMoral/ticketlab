@@ -6,7 +6,7 @@ import { signOut, useSession } from "next-auth/react";
 import type { Ticket, User } from "@/lib/model";
 import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
-import { fueraDeSla } from "@/lib/ticket-utils";
+import { infoSla } from "@/lib/ticket-utils";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
 import { DetalleSkeleton, SesionSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
@@ -103,6 +103,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
     router.push("/");
   });
 
+  const slaTicket = ticket ? infoSla(ticket) : null;
   if (status === "loading") return <SesionSkeleton ancho="max-w-3xl" />;
   if (!user) return (
     <main className="mx-auto max-w-3xl px-5 py-16">
@@ -131,7 +132,11 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             <div className="flex flex-wrap items-center gap-2">
               <span className={`pill ${ticket.estado === "Resuelta" ? "bg-success-soft text-success" : ticket.estado === "En curso" ? "bg-info-soft text-info" : "bg-warning-soft text-warning"}`}>{ticket.estado}</span>
               <span className={`pill ${ticket.prioridad === "Alta" ? "bg-destructive-soft text-destructive" : ticket.prioridad === "Media" ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"}`}>Prioridad {ticket.prioridad}</span>
-              {fueraDeSla(ticket) && <span className="pill bg-destructive text-primary-foreground" title="Lleva más de 48 horas sin resolverse: revisar qué ocurre">Fuera de SLA · revisar</span>}
+              {slaTicket && (
+                <span className={`pill ${slaTicket.estado.includes("fuera") ? "bg-destructive text-primary-foreground" : "bg-success-soft text-success"}`} title={slaTicket.texto}>
+                  {slaTicket.textoCorto}{slaTicket.estado === "fuera-sla" ? " · revisar" : ""}
+                </span>
+              )}
               {ticket.estado === "Resuelta" && tiempoResolucionMs(ticket) !== null && <span className="pill bg-success-soft text-success">Resuelta en {formatearDuracion(tiempoResolucionMs(ticket))}</span>}
               {(ticket.reaperturas ?? 0) > 0 && <span className="pill bg-warning-soft text-warning">Reabierta {ticket.reaperturas} {ticket.reaperturas === 1 ? "vez" : "veces"}</span>}
             </div>
@@ -163,6 +168,54 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               )}
             </div>
           </section>
+
+
+          {slaTicket && (() => {
+            const sla = slaTicket;
+            const fuera = sla.estado.includes("fuera");
+            const resuelta = ticket.estado === "Resuelta";
+            const colorBarra = fuera ? "bg-destructive" : sla.progreso >= 75 ? "bg-warning" : "bg-success";
+            return (
+              <section id="sla" className="card mt-6 grid scroll-mt-6 gap-3 p-6" aria-label="Estado del SLA">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-mono text-caption uppercase tracking-widest text-primary">SLA · 48 horas</h2>
+                  <span className={`pill ${fuera ? "bg-destructive text-primary-foreground" : "bg-success-soft text-success"}`}>
+                    {fuera ? "Fuera de SLA" : resuelta ? "Dentro de SLA" : "En SLA"}
+                  </span>
+                </div>
+                <p className="text-h3">{sla.texto}</p>
+                <div>
+                  <div role="progressbar" aria-label="Plazo de SLA consumido" aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={Math.round(sla.progreso)} aria-valuetext={`${Math.round(sla.progreso)} % del plazo de 48 horas`}
+                    className="h-3 w-full overflow-hidden rounded-control border border-border bg-muted">
+                    <div className={`h-full ${colorBarra}`} style={{ width: `${sla.progreso}%` }} />
+                  </div>
+                  <p className="mt-1 flex flex-wrap justify-between gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                    <span>Creada {fecha(ticket.creadaEn)}</span>
+                    <span>{Math.round(sla.progreso)} % del plazo</span>
+                    <span>Límite {fecha(sla.limite)}</span>
+                  </p>
+                </div>
+                <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
+                  <div>
+                    <dt className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground">{resuelta ? "Tiempo de resolución" : "Lleva abierta"}</dt>
+                    <dd className="font-semibold">{formatearDuracion(resuelta ? sla.tiempoResolucionMs : sla.edadMs)}</dd>
+                  </div>
+                  <div>
+                    <dt className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground">{fuera ? "Se pasó por" : "Quedan"}</dt>
+                    <dd className={`font-semibold ${fuera ? "text-destructive" : ""}`}>{formatearDuracion(fuera ? sla.excesoMs : sla.restanteMs)}</dd>
+                  </div>
+                  <div>
+                    <dt className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground">Fecha límite</dt>
+                    <dd className="font-semibold">{fecha(sla.limite)}</dd>
+                  </div>
+                </dl>
+                {!resuelta && fuera && (
+                  <p className="text-sm text-muted-foreground">Pasarse del SLA no la prioriza automáticamente: hay que revisar qué ocurre con esta incidencia.</p>
+                )}
+              </section>
+            );
+          })()}
 
           {ticket.estado === "Resuelta" && (
             <section id="reabrir" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
