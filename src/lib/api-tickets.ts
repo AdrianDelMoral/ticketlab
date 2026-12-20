@@ -42,12 +42,18 @@ export interface ActividadApi {
   id: string; type: string; description: string; createdAt: string;
   author: UsuarioApi | null;
 }
+export interface EnvioApi {
+  id: string; type: string; status: string; tracking?: string | null;
+  note?: string | null; createdAt: string; shippedAt?: string | null;
+  deliveredAt?: string | null; author: UsuarioApi;
+}
 export interface TicketApi {
   id: string; number: number; title: string; description: string;
   status: string; priority: string; creatorId: string; createdAt?: string;
+  resolvedAt?: string | null; reopenCount?: number;
   creator: UsuarioApi; assignee: UsuarioApi | null;
   category: { id: string; name: string }; comments: ComentarioApi[];
-  activities?: ActividadApi[];
+  activities?: ActividadApi[]; shipments?: EnvioApi[];
 }
 
 export function ticketDesdeApi(t: TicketApi): Ticket {
@@ -64,6 +70,13 @@ export function ticketDesdeApi(t: TicketApi): Ticket {
     tecnico: t.assignee?.name ?? "Sin asignar",
     asignadoId: t.assignee?.id ?? null,
     creadaEn: t.createdAt,
+    resueltaEn: t.resolvedAt ?? null,
+    reaperturas: t.reopenCount ?? 0,
+    envios: (t.shipments ?? []).map((e) => ({
+      id: e.id, tipo: e.type, estado: e.status, seguimiento: e.tracking ?? null,
+      nota: e.note ?? null, autor: e.author.name, fecha: e.createdAt,
+      enviadoEn: e.shippedAt ?? null, entregadoEn: e.deliveredAt ?? null,
+    })),
     comentarios: (t.comments ?? []).map((c) => ({
       id: c.id, ticketId: t.number, autor: c.author.name,
       texto: c.body, fecha: c.createdAt,

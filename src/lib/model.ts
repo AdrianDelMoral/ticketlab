@@ -6,7 +6,8 @@ export interface Notificacion { id: string; tipo: string; texto: string; ticketA
 export interface Activity { id: string; tipo: string; descripcion: string; autor: string; fecha: string; }
 export type Estado = "Abierta" | "En curso" | "Resuelta";
 export type Prioridad = "Baja" | "Media" | "Alta";
-export interface Ticket { id: number; apiId?: string; creadorId?: string; titulo: string; descripcion: string; cliente: string; categoria: string; prioridad: Prioridad; estado: Estado; tecnico: string; asignadoId?: string | null; creadaEn?: string; comentarios: Comment[]; actividades?: Activity[]; }
+export interface Envio { id: string; tipo: string; estado: string; seguimiento?: string | null; nota?: string | null; autor: string; fecha: string; enviadoEn?: string | null; entregadoEn?: string | null; }
+export interface Ticket { id: number; apiId?: string; creadorId?: string; titulo: string; descripcion: string; cliente: string; categoria: string; prioridad: Prioridad; estado: Estado; tecnico: string; asignadoId?: string | null; creadaEn?: string; resueltaEn?: string | null; reaperturas?: number; envios?: Envio[]; comentarios: Comment[]; actividades?: Activity[]; }
 export const usuariosDemo: User[] = [
   { id: "u1", nombre: "Sara", email: "tecnico@ticketlab.demo", usuario: "sruiz", rol: "agente" },
   { id: "u3", nombre: "Marta", email: "coordinador@ticketlab.demo", usuario: "mlopez", rol: "coordinador" },
