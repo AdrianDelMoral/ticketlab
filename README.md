@@ -6,6 +6,8 @@ TypeScript y Tailwind CSS v4.
 Proyecto personal de Adrián del Moral para unir su experiencia de
 soporte N1 con desarrollo Full Stack.
 
+Demo: https://ticketlab-lac.vercel.app/
+
 ## Arrancar
 npm install
 npm run dev
@@ -14,24 +16,40 @@ npm run dev
 npm test
 
 ## Usuarios de demo
-Sin contraseñas reales; se entra eligiendo rol:
-- Adrián — técnico
-- Laura — cliente
-- Admin — admin
+- Adrián — técnico: tecnico@ticketlab.demo / demo1234
+- Laura — cliente: cliente@ticketlab.demo / demo1234
+- Admin: solo Adrián, entrando con GitHub (sin admin demo público).
 
-## Datos de demo
-Incidencias de ejemplo precargadas. Los cambios se guardan en el
-navegador hasta conectar la base de datos.
+## Cómo funciona
+La interfaz está conectada a la API real (`/api/tickets`) y todo
+persiste en PostgreSQL: crear incidencias, cambiar estado (técnico o
+admin, que además se autoasigna), comentar y borrar (creador o admin).
+Los enums de la base de datos (ABIERTA/EN_CURSO/RESUELTA,
+BAJA/MEDIA/ALTA) se mapean a etiquetas en español en
+`src/lib/api-tickets.ts`, con validación compartida entre cliente y
+servidor. Si la API no responde, la pantalla lo avisa y entra en modo
+local de demostración, sin guardar en servidor.
 
-## Estado
-Fase 2: filtros, búsqueda, dashboard, comentarios y avisos visuales
-de cambio de estado, con tests de la lógica de incidencias.
-Siguiente: base de datos real y despliegue en Vercel.
+Endpoints:
+- `GET /api/tickets` — lista con creador, técnico, categoría y comentarios.
+- `POST /api/tickets` — crear (sesión requerida).
+- `PATCH /api/tickets` — estado/prioridad/asignación (técnico o admin).
+- `DELETE /api/tickets` — borrar (creador o admin).
+- `POST /api/tickets/[id]/comments` — comentar (sesión requerida).
+
+Las respuestas nunca incluyen `passwordHash`.
 
 ## Base de datos
-
-TicketLab usa Prisma con PostgreSQL. Configura `DATABASE_URL`, ejecuta `npm run db:push` y `npm run db:seed`. La API vive en `/api/tickets`. Sin `DATABASE_URL`, la demo sigue funcionando con datos locales del navegador.
+Prisma con PostgreSQL (Neon en Vercel). Configura `DATABASE_URL`,
+ejecuta `npm run db:push` y `npm run db:seed`. El seed es idempotente:
+crea usuarios demo, categorías y 4 incidencias de ejemplo con id fijo,
+sin duplicarlas en cada despliegue.
 
 ## Autenticación
+Auth.js con credenciales (roles en PostgreSQL) y GitHub para el admin.
+Requiere `AUTH_SECRET`, `AUTH_GITHUB_ID` y `AUTH_GITHUB_SECRET` en
+producción.
 
-Auth.js con credenciales y roles en PostgreSQL. Usuarios demo: tecnico@ticketlab.demo, cliente@ticketlab.demo y admin@ticketlab.demo, contraseña `demo1234`. Requiere `AUTH_SECRET` en producción.
+## Estado
+UI conectada a API + PostgreSQL, dashboard, búsqueda, filtros,
+comentarios, avisos visuales y tests de lógica y validación.
