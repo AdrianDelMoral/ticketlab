@@ -1,23 +1,30 @@
 import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
+import { leerPaginacion, metaPaginacion } from "@/lib/paginacion";
 
-// Notificaciones propias: lista reciente y contador de no leídas.
-export async function GET() {
+// Notificaciones propias paginadas (la UI pide «cargar más») y
+// contador global de no leídas.
+export async function GET(req: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   if (!hasDatabase) return NextResponse.json({ notifications: [], unread: 0 });
+  const { page, pageSize } = leerPaginacion(new URL(req.url).searchParams, 10);
   const prisma = await getPrisma();
-  const [notifications, unread] = await Promise.all([
-    prisma.notification.findMany({
-      where: { userId: session.user.id! },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: { id: true, type: true, text: true, ticketId: true, read: true, createdAt: true },
-    }),
-    prisma.notification.count({ where: { userId: session.user.id!, read: false } }),
+  const where = { userId: session.user.id! };
+  const [total, unread] = await Promise.all([
+    prisma.notification.count({ where }),
+    prisma.notification.count({ where: { ...where, read: false } }),
   ]);
-  return NextResponse.json({ notifications, unread });
+  const pagination = metaPaginacion(page, pageSize, total);
+  const notifications = await prisma.notification.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: (pagination.page - 1) * pageSize,
+    take: pageSize,
+    select: { id: true, type: true, text: true, ticketId: true, read: true, createdAt: true },
+  });
+  return NextResponse.json({ notifications, unread, pagination });
 }
 
 // Marcar como leídas: una con {id} o todas con {all:true}. Solo propias.
