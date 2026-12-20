@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { getPrisma, hasDatabase } from "@/lib/prisma";
+import { auth } from "@/auth";
+import { validarComentario } from "@/lib/api-tickets";
+import { ticketInclude, usuarioPublicoSelect } from "@/lib/ticket-include";
+
+export async function POST(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+  if (!hasDatabase) return NextResponse.json({ error: "DATABASE_URL no configurada" }, { status: 503 });
+  const v = validarComentario(await req.json().catch(() => ({})));
+  if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+  const { id } = await params;
+  const prisma = await getPrisma();
+  const ticket = await prisma.ticket.findUnique({ where: { id }, select: { id: true } });
+  if (!ticket) return NextResponse.json({ error: "Incidencia no encontrada." }, { status: 404 });
+  await prisma.comment.create({
+    data: { body: v.datos.body, ticketId: id, authorId: session.user.id },
+    include: { author: usuarioPublicoSelect },
+  });
+  const actualizado = await prisma.ticket.findUnique({ where: { id }, include: ticketInclude });
+  return NextResponse.json(actualizado, { status: 201 });
+}
