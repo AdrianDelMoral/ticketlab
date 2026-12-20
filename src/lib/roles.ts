@@ -1,0 +1,19 @@
+import type { Rol } from "./model";
+
+// Roles de TicketLab: cliente abre incidencias; agente las trabaja;
+// coordinador además reasigna y borra; admin todo. El rol legacy
+// TECNICO se trata como agente para no romper datos/sesiones viejas.
+export function rolDesdeApi(role: string | undefined | null): Rol {
+  switch (String(role ?? "").toUpperCase()) {
+    case "ADMIN": return "admin";
+    case "COORDINADOR": return "coordinador";
+    case "AGENTE":
+    case "TECNICO": return "agente";
+    default: return "cliente";
+  }
+}
+
+export const puedeCambiarEstado = (rol: Rol) => rol !== "cliente";
+export const puedeReasignar = (rol: Rol) => rol === "coordinador" || rol === "admin";
+export const puedeBorrar = (rol: Rol, esCreador: boolean) =>
+  rol === "coordinador" || rol === "admin" || esCreador;
