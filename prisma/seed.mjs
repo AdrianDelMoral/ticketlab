@@ -1,7 +1,13 @@
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
-const HASH_ADMIN_DEMO = "$2b$10$Vabur/TYv5Oqurzqacih3.E/yGhilpzUUe37t2CQgY4.fJSZyR0WC";
-const HASH_DEMO = "$2b$10$NkaXPwGsYLF0yEpYl.eQq.81CbKM5XpyMME4v4h1A8m11sMH29GbK";
+// Sin hashes ni contraseñas en el código: la demo usa DEMO_PASSWORD
+// (por defecto la pública del README) y el admin solo se siembra con
+// contraseña si ADMIN_PASSWORD viene por variable de entorno.
+const HASH_DEMO = await bcrypt.hash(process.env.DEMO_PASSWORD ?? "demo1234", 10);
+const HASH_ADMIN_DEMO = process.env.ADMIN_PASSWORD
+  ? await bcrypt.hash(process.env.ADMIN_PASSWORD, 10)
+  : null;
 const users = [
  ["u-admin","Adrián","admin@ticketlab.local","ADMIN","adelmor7"],
  ["u-tecnico","Sara","tecnico@ticketlab.demo","AGENTE","sruiz"],
@@ -19,9 +25,9 @@ for (const [id,name,email,role,username] of users) {
     where:{OR:[{id},{email},{username}]},
   });
   if (existente) {
-    await prisma.user.update({where:{id:existente.id},data:{...datos,...(esAdmin&&!existente.passwordHash?{passwordHash:HASH_ADMIN_DEMO}:{})}});
+    await prisma.user.update({where:{id:existente.id},data:{...datos,...(esAdmin&&!existente.passwordHash&&HASH_ADMIN_DEMO?{passwordHash:HASH_ADMIN_DEMO}:{})}});
   } else {
-    await prisma.user.create({data:{id,email,...datos,passwordHash:esAdmin?HASH_ADMIN_DEMO:HASH_DEMO}});
+    await prisma.user.create({data:{id,email,...datos,...(esAdmin?(HASH_ADMIN_DEMO?{passwordHash:HASH_ADMIN_DEMO}:{}):{passwordHash:HASH_DEMO})}});
   }
 }
 const categorias = {};
