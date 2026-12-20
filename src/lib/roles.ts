@@ -26,3 +26,9 @@ export const puedeBorrar = (rol: Rol, esCreador: boolean) =>
 export const puedeVerCoordinacion = (rol: Rol) => rol === "coordinador" || rol === "admin";
 export const puedeVerCoordinacionApi = (role: string | undefined | null) =>
   puedeVerCoordinacion(rolDesdeApi(role));
+
+// Registro de llamadas: solo equipo de soporte (agente, coordinador,
+// admin). El cliente no lo ve ni por API (403).
+export const puedeVerLlamadas = (rol: Rol) => rol !== "cliente";
+export const puedeVerLlamadasApi = (role: string | undefined | null) =>
+  puedeVerLlamadas(rolDesdeApi(role));

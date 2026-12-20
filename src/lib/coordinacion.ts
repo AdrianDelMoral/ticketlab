@@ -15,7 +15,9 @@ import { tiempoMedioResolucionMs, tiempoResolucionMs } from "./resolucion";
 //   estado (eventos ENVIO del histórico).
 // La actividad COMENTARIO del histórico no se suma aparte para no
 // contar dos veces el mismo comentario. Crear una incidencia no
-// cuenta como gestión de soporte.
+// cuenta como gestión de soporte. Las llamadas registradas se cuentan
+// aparte por agente (llamadas, resueltas en llamada, rellamadas
+// pendientes y duración media), sin sumarlas a «gestiones».
 
 export interface PersonaEquipo {
   id: string;
@@ -41,6 +43,11 @@ export interface AgenteCoordinacion extends PersonaEquipo {
   asignaciones: number;
   reaperturasRealizadas: number;
   enviosGestionados: number;
+  /** Llamadas registradas por esta persona (tipificación/resultado). */
+  llamadas: number;
+  llamadasResueltas: number;
+  rellamadasPendientes: number;
+  duracionMediaLlamadaMin: number | null;
   /** Suma de todas las gestiones definidas arriba. */
   gestiones: number;
   /** Última gestión/comentario/envío suyo (ISO) o null. */
@@ -59,6 +66,9 @@ export interface TotalesEquipo {
   gestiones: number;
   comentarios: number;
   enviosGestionados: number;
+  llamadas: number;
+  llamadasResueltas: number;
+  rellamadasPendientes: number;
   tiempoMedioMs: number | null;
   ultimaActividad: string | null;
 }
@@ -72,19 +82,30 @@ const TIPOS_GESTION: Record<string, keyof Pick<AgenteCoordinacion,
   ENVIO: "enviosGestionados",
 };
 
+export interface LlamadaCoordinacion {
+  agenteId: string;
+  resultado: string;
+  duracionMin: number;
+  fecha: string;
+  rellamadaEn?: string | null;
+}
+
 export function metricasCoordinacion(
   tickets: Ticket[],
   personas: PersonaEquipo[],
   ahora: Date = new Date(),
+  llamadas: LlamadaCoordinacion[] = [],
 ): { agentes: AgenteCoordinacion[]; totales: TotalesEquipo } {
-  const mapa = new Map<string, AgenteCoordinacion & { tiempos: number[] }>();
+  const mapa = new Map<string, AgenteCoordinacion & { tiempos: number[]; duracionesLlamada: number[] }>();
   for (const p of personas) {
     mapa.set(p.id, {
       ...p, asignadas: 0, abiertas: 0, enCurso: 0, activas: 0, resueltas: 0,
       fueraSla: 0, reaperturas: 0, tiempoMedioMs: null, comentarios: 0,
       cambiosEstado: 0, cambiosPrioridad: 0, asignaciones: 0,
-      reaperturasRealizadas: 0, enviosGestionados: 0, gestiones: 0,
-      ultimaActividad: null, tiempos: [],
+      reaperturasRealizadas: 0, enviosGestionados: 0, llamadas: 0,
+      llamadasResueltas: 0, rellamadasPendientes: 0,
+      duracionMediaLlamadaMin: null, gestiones: 0,
+      ultimaActividad: null, tiempos: [], duracionesLlamada: [],
     });
   }
   const tocar = (id: string | null | undefined, fecha: string) => {
@@ -122,8 +143,26 @@ export function metricasCoordinacion(
     for (const e of t.envios ?? []) tocar(e.autorId, e.fecha);
   }
 
-  const agentes = [...mapa.values()].map(({ tiempos, ...a }) => ({
+  for (const l of llamadas) {
+    const autor = mapa.get(l.agenteId);
+    if (!autor) continue;
+    autor.llamadas += 1;
+    if (l.resultado === "RESUELTA_EN_LLAMADA") autor.llamadasResueltas += 1;
+    if (
+      l.resultado === "RELLAMADA_PROGRAMADA" && l.rellamadaEn &&
+      new Date(l.rellamadaEn).getTime() >= ahora.getTime()
+    ) autor.rellamadasPendientes += 1;
+    autor.duracionesLlamada.push(l.duracionMin);
+    tocar(l.agenteId, l.fecha);
+  }
+
+  const agentes = [...mapa.values()].map(({ tiempos, duracionesLlamada, ...a }) => ({
     ...a,
+    duracionMediaLlamadaMin: duracionesLlamada.length
+      ? Math.round(
+          (duracionesLlamada.reduce((x, y) => x + y, 0) / duracionesLlamada.length) * 10,
+        ) / 10
+      : null,
     activas: a.abiertas + a.enCurso,
     tiempoMedioMs: tiempos.length
       ? tiempos.reduce((x, y) => x + y, 0) / tiempos.length
@@ -146,6 +185,9 @@ export function metricasCoordinacion(
     gestiones: suma((a) => a.gestiones),
     comentarios: suma((a) => a.comentarios),
     enviosGestionados: suma((a) => a.enviosGestionados),
+    llamadas: suma((a) => a.llamadas),
+    llamadasResueltas: suma((a) => a.llamadasResueltas),
+    rellamadasPendientes: suma((a) => a.rellamadasPendientes),
     tiempoMedioMs: tiempoMedioResolucionMs(tickets),
     ultimaActividad: agentes.reduce<string | null>(
       (max, a) => (a.ultimaActividad && (!max || a.ultimaActividad > max) ? a.ultimaActividad : max),

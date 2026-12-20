@@ -44,6 +44,7 @@ export const TIPOS_HISTORICO: Record<string, string> = {
   SLA: "SLA",
   REAPERTURA: "Reapertura",
   ENVIO: "Envío",
+  LLAMADA: "Llamada",
   LOCAL: "Local",
 };
 export const etiquetaHistorico = (tipo: string) => TIPOS_HISTORICO[tipo] ?? tipo;
