@@ -3,7 +3,8 @@ import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { validarNuevoTicket, validarPatchTicket } from "@/lib/api-tickets";
 import { ticketInclude } from "@/lib/ticket-include";
-import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
+import { esRolAsignableApi, puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
+import { estadoDesdeApi, prioridadDesdeApi } from "@/lib/api-tickets";
 
 
 const sinBd = () => NextResponse.json({ error: "DATABASE_URL no configurada" }, { status: 503 });
@@ -30,13 +31,15 @@ export async function POST(req: Request) {
   const category = await prisma.category.upsert({
     where: { name: v.datos.category }, update: {}, create: { name: v.datos.category },
   });
-  const ticket = await prisma.ticket.create({
+  const creada = await prisma.ticket.create({
     data: {
       title: v.datos.title, description: v.datos.description,
       priority: v.datos.priority, creatorId: session.user.id!, categoryId: category.id,
+      activities: { create: { type: "CREADA", description: `${session.user.name ?? "Alguien"} creó la incidencia`, authorId: session.user.id! } },
     },
     include: ticketInclude,
   });
+  const ticket = creada;
   return NextResponse.json(ticket, { status: 201 });
 }
 
@@ -50,16 +53,35 @@ export async function PATCH(req: Request) {
   const v = validarPatchTicket(await req.json().catch(() => ({})));
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
   const prisma = await getPrisma();
-  const existe = await prisma.ticket.findUnique({ where: { id: v.datos.id }, select: { id: true } });
+  const existe = await prisma.ticket.findUnique({ where: { id: v.datos.id }, select: { id: true, status: true, priority: true, assigneeId: true, assignee: { select: { name: true } } } });
   if (!existe) return NextResponse.json({ error: "Incidencia no encontrada." }, { status: 404 });
-  if (v.datos.assigneeId !== undefined && !puedeReasignar(rol) && v.datos.assigneeId !== session.user.id)
-    return NextResponse.json({ error: "Solo coordinador o admin pueden reasignar a otra persona." }, { status: 403 });
+  if (v.datos.assigneeId !== undefined && !puedeReasignar(rol) &&
+      (v.datos.assigneeId !== session.user.id || v.datos.status === undefined))
+    return NextResponse.json({ error: "Solo coordinador o admin pueden reasignar; un agente solo puede autoasignarse al cambiar el estado." }, { status: 403 });
+  let nombreAsignado: string | null = null;
   if (v.datos.assigneeId) {
-    const asignado = await prisma.user.findUnique({ where: { id: v.datos.assigneeId }, select: { id: true } });
+    const asignado = await prisma.user.findUnique({ where: { id: v.datos.assigneeId }, select: { id: true, role: true, name: true } });
     if (!asignado) return NextResponse.json({ error: "La persona asignada no existe." }, { status: 400 });
+    if (!esRolAsignableApi(asignado.role))
+      return NextResponse.json({ error: "Solo se puede asignar a un agente, coordinador o admin." }, { status: 400 });
+    nombreAsignado = asignado.name;
   }
   const { id, ...cambios } = v.datos;
-  const ticket = await prisma.ticket.update({ where: { id }, data: cambios, include: ticketInclude });
+  const actor = session.user.name ?? "Alguien";
+  const actividades: { type: string; description: string; authorId: string }[] = [];
+  if (cambios.status && cambios.status !== existe.status)
+    actividades.push({ type: "ESTADO", description: `${actor} cambió el estado a ${estadoDesdeApi(cambios.status)}`, authorId: session.user.id! });
+  if (cambios.priority && cambios.priority !== existe.priority)
+    actividades.push({ type: "PRIORIDAD", description: `${actor} cambió la prioridad a ${prioridadDesdeApi(cambios.priority)}`, authorId: session.user.id! });
+  if (cambios.assigneeId !== undefined && cambios.assigneeId !== existe.assigneeId)
+    actividades.push(cambios.assigneeId
+      ? { type: "ASIGNACION", description: `${actor} asignó la incidencia a ${nombreAsignado ?? "otra persona"}`, authorId: session.user.id! }
+      : { type: "ASIGNACION", description: `${actor} dejó la incidencia sin asignar`, authorId: session.user.id! });
+  const ticket = await prisma.ticket.update({
+    where: { id },
+    data: { ...cambios, ...(actividades.length ? { activities: { create: actividades } } : {}) },
+    include: ticketInclude,
+  });
   return NextResponse.json(ticket);
 }
 
