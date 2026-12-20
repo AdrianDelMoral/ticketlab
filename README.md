@@ -31,3 +31,7 @@ Siguiente: base de datos real y despliegue en Vercel.
 ## Base de datos
 
 TicketLab usa Prisma con PostgreSQL. Configura `DATABASE_URL`, ejecuta `npm run db:push` y `npm run db:seed`. La API vive en `/api/tickets`. Sin `DATABASE_URL`, la demo sigue funcionando con datos locales del navegador.
+
+## Autenticación
+
+Auth.js con credenciales y roles en PostgreSQL. Usuarios demo: tecnico@ticketlab.demo, cliente@ticketlab.demo y admin@ticketlab.demo, contraseña `demo1234`. Requiere `AUTH_SECRET` en producción.
