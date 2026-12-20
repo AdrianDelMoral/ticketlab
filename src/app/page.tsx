@@ -5,9 +5,10 @@ import { ticketsDemo } from "@/lib/tickets";
 import { filtrarTickets, metricas } from "@/lib/ticket-utils";
 import { estadoHaciaApi, prioridadHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
 import { signIn, signOut, useSession } from "next-auth/react";
+import { puedeBorrar, puedeCambiarEstado, rolDesdeApi } from "@/lib/roles";
 const inicial: Ticket[] = ticketsDemo.map(t=>({...t,descripcion:"Incidencia de demostración.",comentarios:[]}));
 export default function Home(){
- const {data:session,status}=useSession(); const user:User|null=session?.user?{id:session.user.id||"",nombre:session.user.name||"",email:session.user.email||"",rol:String((session.user as {role?:string}).role||"CLIENTE").toLowerCase() as User["rol"]}:null; const [email,setEmail]=useState("sruiz"); const [password,setPassword]=useState("demo1234"); const [error,setError]=useState("");
+ const {data:session,status}=useSession(); const user:User|null=session?.user?{id:session.user.id||"",nombre:session.user.name||"",email:session.user.email||"",rol:rolDesdeApi((session.user as {role?:string}).role)}:null; const [email,setEmail]=useState("sruiz"); const [password,setPassword]=useState("demo1234"); const [error,setError]=useState("");
  const [tickets,setTickets]=useState<Ticket[]>([]);
  const [titulo,setTitulo]=useState(""); const [categoria,setCategoria]=useState("Acceso"); const [prioridad,setPrioridad]=useState<Ticket["prioridad"]>("Media");
  const [filtro,setFiltro]=useState("Todas"); const [busqueda,setBusqueda]=useState(""); const [aviso,setAviso]=useState(""); const [comentario,setComentario]=useState<Record<number,string>>({}); const [parallax,setParallax]=useState({x:0,y:0}); const [claveAdmin,setClaveAdmin]=useState("");
@@ -57,7 +58,7 @@ export default function Home(){
    <section className="lg:col-span-5 lg:col-start-2 lg:pt-24">
     <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
     <h1 className="animate-mask mt-6 font-display text-7xl leading-[.95] lg:text-8xl">Inicia sesión</h1>
-    <p className="animate-peripheral mt-8 max-w-md text-body text-muted-foreground">Login real con Auth.js. Roles guardados en PostgreSQL. Demo técnico/cliente con contraseña <strong>demo1234</strong>. Admin solo Adrián, con GitHub o con su usuario adelmor7.</p>
+    <p className="animate-peripheral mt-8 max-w-md text-body text-muted-foreground">Login real con Auth.js. Roles guardados en PostgreSQL. Demo agente/coordinador/cliente con contraseña <strong>demo1234</strong>. Admin solo Adrián, con GitHub o con su usuario adelmor7.</p>
     <p className="animate-peripheral mt-10 font-mono text-caption uppercase tracking-widest text-muted-foreground">02 — Soporte / 03 — Roles / 04 — PostgreSQL</p>
    </section>
    <section className="animate-cta lg:col-span-5 lg:col-start-8 lg:translate-y-16">
@@ -86,8 +87,8 @@ export default function Home(){
   </form>
   <div className="mt-6 flex gap-2">{["Todas","Abierta","En curso","Resuelta"].map(f=><button key={f} onClick={()=>setFiltro(f)} className={`rounded-full px-4 py-2 text-sm font-semibold ${filtro===f?"bg-primary text-primary-foreground":"bg-card"}`}>{f}</button>)}</div>
   <section className="mt-4 card overflow-hidden">{!cargando&&visibles.length===0&&<p className="p-5 text-muted-foreground">No hay incidencias que coincidan. Crea la primera arriba.</p>}{visibles.map(t=><article key={t.id} className="flex flex-wrap items-center gap-3 border-b p-5 last:border-0"><span className="font-mono text-caption font-mono uppercase tracking-widest text-muted-foreground-foreground">#{t.id}</span><div className="min-w-52 flex-1"><h2 className="font-semibold">{t.titulo}</h2><p className="text-caption font-mono uppercase tracking-widest text-muted-foreground-foreground">{t.cliente} · {t.categoria} · {t.tecnico}</p></div><span className={`pill ${t.estado==="Resuelta"?"bg-success-soft text-success":t.estado==="En curso"?"bg-info-soft text-info":"bg-warning-soft text-warning"}`}>{t.estado}</span><span className={`pill ${t.prioridad==="Alta"?"bg-destructive-soft text-destructive":t.prioridad==="Media"?"bg-warning-soft text-warning":"bg-accent-soft text-accent"}`}>{t.prioridad}</span>
-   {user.rol!=="cliente"&&<select value={t.estado} aria-label="Estado" disabled={guardando} onChange={e=>cambiarEstadoApi(t,e.target.value as Ticket["estado"])} className="w-auto rounded-control border border-border bg-card cursor-pointer px-3 py-2 text-sm font-semibold text-foreground"><option>Abierta</option><option>En curso</option><option>Resuelta</option></select>}
-   {(user.rol==="admin"||t.creadorId===user.id||(modoLocal&&t.cliente===user.nombre))&&<button disabled={guardando} onClick={()=>borrar(t)} className="cursor-pointer text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">Borrar</button>}
+   {puedeCambiarEstado(user.rol)&&<select value={t.estado} aria-label="Estado" disabled={guardando} onChange={e=>cambiarEstadoApi(t,e.target.value as Ticket["estado"])} className="w-auto rounded-control border border-border bg-card cursor-pointer px-3 py-2 text-sm font-semibold text-foreground"><option>Abierta</option><option>En curso</option><option>Resuelta</option></select>}
+   {(puedeBorrar(user.rol,t.creadorId===user.id)||(modoLocal&&t.cliente===user.nombre))&&<button disabled={guardando} onClick={()=>borrar(t)} className="cursor-pointer text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">Borrar</button>}
   <div className="w-full border-t border-border pt-3">{t.comentarios.map(c=><p key={c.id} className="text-sm"><strong>{c.autor}:</strong> {c.texto}</p>)}<form className="mt-2 flex gap-2" onSubmit={e=>{e.preventDefault(); comentar(t);}}><input value={comentario[t.id]||""} onChange={e=>setComentario({...comentario,[t.id]:e.target.value})} placeholder="Añadir comentario…" className="input" aria-label={`Comentario en incidencia ${t.id}`}/><button disabled={guardando} className="btn-ghost shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">Comentar</button></form></div></article>)}</section>
  </main>;
 }
