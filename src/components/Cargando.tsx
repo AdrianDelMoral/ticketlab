@@ -1,0 +1,119 @@
+// Estados de carga con el estilo brutalista editorial de TicketLab:
+// bordes duros, radios pequeños, tokens semánticos y mono en etiquetas.
+// Respetan prefers-reduced-motion (ver globals.css) y anuncian la carga
+// a lectores de pantalla con role="status" / aria-busy.
+
+export function Spinner({ className = "h-4 w-4", etiqueta }: { className?: string; etiqueta?: string }) {
+  return (
+    <span role="status" aria-label={etiqueta ?? "Cargando"} className="inline-flex shrink-0 items-center">
+      <span aria-hidden="true" className={`spinner inline-block rounded-full border-2 border-current border-t-transparent ${className}`} />
+    </span>
+  );
+}
+
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <span aria-hidden="true" className={`skeleton block rounded-control ${className}`} />;
+}
+
+function Lineas({ anchos }: { anchos: string[] }) {
+  return (
+    <span className="grid gap-2">
+      {anchos.map((a, i) => <Skeleton key={i} className={`h-4 ${a}`} />)}
+    </span>
+  );
+}
+
+// Misma forma que el dashboard real: 6 métricas en una línea, bloque de
+// notificaciones, estadísticas y tarjetas de incidencia, para que el
+// layout no salte cuando llegan los datos de PostgreSQL.
+export function DashboardSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Cargando incidencias desde PostgreSQL">
+      <p role="status" className="mt-6 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+        <Spinner etiqueta="Cargando incidencias" /> Cargando incidencias desde PostgreSQL…
+      </p>
+      <section aria-hidden="true" className="mt-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        {["Total", "Abiertas", "En curso", "Resueltas", "Altas sin resolver", "Fuera de SLA"].map((k) => (
+          <div key={k} className="card flex min-h-32 flex-col justify-between p-4">
+            <p className="whitespace-nowrap font-mono text-xs uppercase tracking-wide text-muted-foreground lg:text-[11px] xl:text-xs">{k}</p>
+            <Skeleton className="mt-1 h-10 w-14" />
+          </div>
+        ))}
+      </section>
+      <section aria-hidden="true" className="card mt-6 grid gap-3 p-5">
+        <p className="font-mono text-caption uppercase tracking-widest text-primary">Notificaciones</p>
+        <Lineas anchos={["w-3/4", "w-1/2", "w-2/3"]} />
+      </section>
+      <section aria-hidden="true" className="card mt-6 grid gap-3 p-5">
+        <p className="font-mono text-caption uppercase tracking-widest text-primary">Estadísticas por agente</p>
+        <Lineas anchos={["w-full", "w-5/6", "w-4/6"]} />
+      </section>
+      <section aria-hidden="true" className="card mt-6 overflow-hidden">
+        {[0, 1, 2].map((i) => (
+          <article key={i} className="flex flex-wrap items-center gap-3 border-b border-border p-5 last:border-0">
+            <Skeleton className="h-4 w-10" />
+            <div className="min-w-52 flex-1">
+              <Skeleton className="h-5 w-2/3" />
+              <Skeleton className="mt-2 h-3 w-1/2" />
+            </div>
+            <Skeleton className="h-7 w-20 rounded-full" />
+            <Skeleton className="h-7 w-16 rounded-full" />
+            <div className="grid w-full gap-2 border-t border-border pt-3">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-11 w-full" />
+            </div>
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+// Misma forma que la vista de detalle: cabecera, envíos, comentarios e histórico.
+export function DetalleSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Cargando incidencia desde PostgreSQL">
+      <p role="status" className="mt-8 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+        <Spinner etiqueta="Cargando incidencia" /> Cargando incidencia desde PostgreSQL…
+      </p>
+      <section aria-hidden="true" className="card mt-6 grid gap-4 p-6">
+        <Skeleton className="h-4 w-56" />
+        <Skeleton className="h-12 w-4/5" />
+        <Skeleton className="h-5 w-3/5" />
+        <div className="flex flex-wrap gap-2">
+          <Skeleton className="h-7 w-24 rounded-full" />
+          <Skeleton className="h-7 w-32 rounded-full" />
+          <Skeleton className="h-7 w-28 rounded-full" />
+        </div>
+        <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i}><Skeleton className="h-3 w-24" /><Skeleton className="mt-2 h-5 w-36" /></div>
+          ))}
+        </div>
+      </section>
+      {["Envíos de equipos", "Comentarios", "Histórico de la incidencia"].map((titulo) => (
+        <section key={titulo} aria-hidden="true" className="card mt-6 grid gap-3 p-6">
+          <p className="font-mono text-caption uppercase tracking-widest text-primary">{titulo}</p>
+          <Lineas anchos={["w-full", "w-5/6", "w-2/3"]} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function SesionSkeleton({ ancho = "max-w-5xl" }: { ancho?: string }) {
+  return (
+    <main aria-busy="true" aria-label="Cargando sesión" className={`mx-auto ${ancho} px-5 py-10`}>
+      <p role="status" className="flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+        <Spinner etiqueta="Cargando sesión" /> Cargando sesión…
+      </p>
+      <div aria-hidden="true" className="mt-8 grid gap-4">
+        <Skeleton className="h-10 w-72 max-w-full" />
+        <section className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          {[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="min-h-32 w-full" />)}
+        </section>
+        <Skeleton className="h-40 w-full" />
+      </div>
+    </main>
+  );
+}
