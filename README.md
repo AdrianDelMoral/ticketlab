@@ -93,6 +93,26 @@ referencia de seguimiento y nota; el cliente ve los de sus
 incidencias, los cambios de estado quedan en el histórico y se avisa
 al cliente al enviarse o entregarse. El dashboard filtra por
 incidencias con envío en curso y la tarjeta muestra el envío activo.
+Tipificación y registro de llamada (`/llamadas`, enlace «Llamadas» en
+el dashboard para agente/coordinador/admin): cada llamada entrante o
+saliente queda registrada con tipificación (sin conexión, velocidad
+lenta, Wi-Fi, TV / decodificador, móvil / SIM, envío de equipo,
+estado de incidencia o consulta general), resultado (resuelta en
+llamada, incidencia creada, escalada a N2, rellamada programada,
+cliente no contesta o derivada a otro equipo), cliente/alias demo,
+resumen, próxima acción, duración en minutos y, si el resultado es
+rellamada programada, fecha y hora futura obligatoria que queda como
+rellamada pendiente. Puede vincularse a una incidencia (desde el
+detalle, «Registrar llamada» preselecciona la incidencia y el detalle
+muestra las llamadas vinculadas; en el histórico solo consta la
+tipificación y el resultado, sin el resumen interno). La pantalla
+muestra métricas (total registradas, resueltas en llamada,
+rellamadas pendientes y duración media), desglose por tipificación
+con barras, búsqueda y filtros por tipificación y resultado. El
+cliente no accede ni por API (403). El panel de coordinación cuenta
+además las llamadas por agente (registradas, resueltas en llamada,
+rellamadas pendientes y duración media), sin sumarlas a las
+gestiones. Todo demo/genérico, sin datos reales de clientes.
 Los enums de la base de datos (ABIERTA/EN_CURSO/RESUELTA,
 BAJA/MEDIA/ALTA) se mapean a etiquetas en español en
 `src/lib/api-tickets.ts`, con validación compartida entre cliente y
@@ -101,7 +121,7 @@ local de demostración, sin guardar en servidor.
 
 Endpoints:
 - `GET /api/tickets` — lista con creador, técnico, categoría y comentarios.
-- Estados de carga: skeleton propio por plantilla (acceso, dashboard, detalle y coordinación) según haya sesión o no —al recargar sin login se ve el de la pantalla de acceso, nunca el del dashboard—, spinners en botones y selectores al guardar, y respeto a `prefers-reduced-motion`.
+- Estados de carga: skeleton propio por plantilla (acceso, dashboard, detalle, coordinación y llamadas) según haya sesión o no —al recargar sin login se ve el de la pantalla de acceso, nunca el del dashboard—, spinners en botones y selectores al guardar, y respeto a `prefers-reduced-motion`.
 - `POST /api/tickets` — crear (sesión requerida).
 - `PATCH /api/tickets` — estado/prioridad (agente, coordinador o admin); reasignar solo coordinador o admin, a un usuario asignable o sin asignar; el agente solo se autoasigna al cambiar el estado.
 - `GET /api/users/assignable` — agentes, coordinadores y admin asignables (sesión requerida, sin emails ni hashes).
@@ -115,8 +135,19 @@ Endpoints:
 - `POST /api/tickets/[id]/shipments` — registrar envío de equipo (solo soporte).
 - `PATCH /api/shipments/[id]` — actualizar estado/seguimiento/nota de un envío (solo soporte).
 - `GET /api/coordinacion` — totales del equipo y métricas por agente (solo coordinador y admin; agente y cliente reciben 403).
+- `GET/POST /api/calls` — registro de llamadas con tipificación y resultado (solo agente/coordinador/admin; sin sesión 401, cliente 403; `?ticketId=` filtra por incidencia vinculada).
 
 Las respuestas nunca incluyen `passwordHash`.
+
+## Probar el registro de llamadas
+Entra como Marta (mlopez / demo1234) o Sara (sruiz / demo1234) y pulsa
+«Llamadas» en el dashboard: verás las 6 llamadas de ejemplo, las
+métricas y el desglose por tipificación. Registra una llamada nueva
+con el formulario (si eliges «Rellamada programada» te pedirá fecha y
+hora futura) y filtra por tipificación o resultado. Desde el detalle
+de una incidencia, «Registrar llamada» abre el formulario con esa
+incidencia preseleccionada. Como cliente (lgarcia / demo1234) la
+pantalla y la API devuelven acceso denegado.
 
 ## Base de datos
 Prisma con PostgreSQL (Neon en Vercel). Los datos son persistentes:
@@ -125,7 +156,8 @@ sobreviven a reinicios de la app y a nuevos despliegues. Configura
 `DATABASE_URL`, ejecuta `npm run db:push` y `npm run db:seed`.
 El seed es idempotente y no pisa datos: solo crea los registros demo
 que faltan (usuarios, categorías, 10 incidencias de ejemplo con id
-fijo, comentarios, histórico, notificaciones y envíos) y nunca
+fijo, comentarios, histórico, notificaciones, envíos y 6 registros
+de llamada de ejemplo con tipificación y resultado variados) y nunca
 actualiza los que ya existen, así que los cambios hechos desde la app
 y las contraseñas ya fijadas se mantienen despliegue tras despliegue.
 La única excepción es rellenar la contraseña de una cuenta demo si
@@ -136,7 +168,10 @@ Los ejemplos cubren todos los tipos: abierta reciente sin asignar, en
 curso asignada, más de 24 h, fuera de SLA (>48 h), resuelta
 correctamente, resuelta lista para reabrir, ya reabierta con motivo y
 envíos de router (enviado), mando (en reparto), decodificador
-(preparando) y SIM (entregada).
+(preparando) y SIM (entregada). Las llamadas de ejemplo cubren
+resuelta en llamada, incidencia creada, rellamada programada en el
+futuro, escalada a N2, cliente no contesta y derivada a otro equipo,
+tres de ellas vinculadas a incidencias de ejemplo.
 
 ## Autenticación
 Auth.js con credenciales (roles en PostgreSQL) y GitHub para el admin.
@@ -150,5 +185,6 @@ asignación, vista de detalle con histórico en línea de tiempo,
 notificaciones, plantillas de respuesta rápida, reapertura con
 motivo, tiempo medio de resolución, envíos de equipos, apartado de
 SLA con tiempo y barra de progreso, estadísticas por agente, panel de
-coordinación para ver cómo van los agentes, panel de admin de usuarios,
+coordinación para ver cómo van los agentes, tipificación y registro
+de llamada con métricas y desglose, panel de admin de usuarios,
 avisos visuales y tests de lógica y validación.
