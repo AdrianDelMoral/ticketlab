@@ -14,6 +14,9 @@ import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, et
 import type { RegistroLlamada } from "@/lib/model";
 import { llamadaDesdeApi, type LlamadaApi } from "@/lib/llamadas";
 import { ListaLlamadas } from "@/components/LlamadasUI";
+import { SelectorAsignable } from "@/components/ListadosUI";
+import { eventosVisibles } from "@/lib/ticket-detalle";
+import { numeroIncidencia, plural } from "@/lib/paginacion";
 
 interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 const fecha = (iso?: string) =>
@@ -41,18 +44,22 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [seguimiento, setSeguimiento] = useState("");
   const [notaEnvio, setNotaEnvio] = useState("");
   const [llamadas, setLlamadas] = useState<RegistroLlamada[] | null>(null);
+  const [llamadasTotal, setLlamadasTotal] = useState(0);
+  const [llamadasPagina, setLlamadasPagina] = useState(1);
+  const [limiteComentarios, setLimiteComentarios] = useState(50);
+  const [limiteHistorico, setLimiteHistorico] = useState(50);
 
   useEffect(() => {
     if (!session?.user) return;
     let vivo = true;
-    fetch(`/api/tickets/${id}`)
+    fetch(`/api/tickets/${id}?comentarios=50&historico=50`)
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "No se pudo cargar la incidencia."); return d as TicketApi; })
       .then((d) => { if (vivo) setTicket(ticketDesdeApi(d)); })
       .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar la incidencia."); });
     if (rolDesdeApi((session.user as { role?: string }).role) !== "cliente") {
-      fetch(`/api/calls?ticketId=${encodeURIComponent(id)}`)
+      fetch(`/api/calls?ticketId=${encodeURIComponent(id)}&page=1&pageSize=10`)
         .then(async (r) => (r.ok ? r.json() : null))
-        .then((d) => { if (vivo && d) setLlamadas((d.calls as LlamadaApi[]).map(llamadaDesdeApi)); })
+        .then((d) => { if (vivo && d) { setLlamadas((d.calls as LlamadaApi[]).map(llamadaDesdeApi)); setLlamadasTotal(d.pagination?.total ?? (d.calls as unknown[]).length); } })
         .catch(() => {});
     }
     fetch("/api/users/assignable")
@@ -140,7 +147,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
       {ticket && (
         <>
           <section className="card mt-6 grid gap-4 p-6">
-            <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">Incidencia #{ticket.id} · {ticket.categoria}</p>
+            <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">Incidencia {numeroIncidencia(ticket.id)} · {ticket.categoria}</p>
             <h1 className="font-display text-4xl leading-tight sm:text-5xl">{ticket.titulo}</h1>
             {ticket.descripcion && <p className="text-body text-muted-foreground">{ticket.descripcion}</p>}
             <div className="flex flex-wrap items-center gap-2">
@@ -152,7 +159,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 </span>
               )}
               {ticket.estado === "Resuelta" && tiempoResolucionMs(ticket) !== null && <span className="pill bg-success-soft text-success">Resuelta en {formatearDuracion(tiempoResolucionMs(ticket))}</span>}
-              {(ticket.reaperturas ?? 0) > 0 && <span className="pill bg-warning-soft text-warning">Reabierta {ticket.reaperturas} {ticket.reaperturas === 1 ? "vez" : "veces"}</span>}
+              {(ticket.reaperturas ?? 0) > 0 && <span className="pill bg-warning-soft text-warning">Reabierta {plural(ticket.reaperturas ?? 0, "vez", "veces")}</span>}
             </div>
             <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
               {[["Cliente", ticket.cliente], ["Asignado a", ticket.tecnico], ["Categoría", ticket.categoria], ["Creada", fecha(ticket.creadaEn)], ...(ticket.resueltaEn ? [["Resuelta", fecha(ticket.resueltaEn)]] : [])].map(([k, v]) => (
@@ -169,13 +176,9 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 </span>
               )}
               {puedeReasignar(user.rol) && (
-                <span className="inline-flex items-center gap-2">
-                  <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="detalle-asignar">Asignar a</label>
-                  {accionActual === "asignar" && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando asignación" />}<select id="detalle-asignar" value={ticket.asignadoId ?? ""} aria-busy={accionActual === "asignar"} disabled={guardando} onChange={(e) => asignar(e.target.value || null)} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
-                    <option value="">Sin asignar</option>
-                    {asignables.map((a) => <option key={a.id} value={a.id}>{a.nombre}{a.usuario ? ` (${a.usuario})` : ""} · {a.rol}</option>)}
-                  </select>
-                </span>
+                <SelectorAsignable id="detalle-asignar" valor={ticket.asignadoId ?? ""}
+                  etiquetaValor={ticket.tecnico}
+                  onElegir={(idElegido) => asignar(idElegido || null)} />
               )}
               {user.rol !== "cliente" && ticket.apiId && (
                 <Link href={`/llamadas?incidencia=${ticket.apiId}`} className="btn-ghost cursor-pointer font-mono uppercase">Registrar llamada</Link>
@@ -316,13 +319,29 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               ) : llamadas.length === 0 ? (
                 <p className="text-muted-foreground">Todavía no hay llamadas registradas en esta incidencia.</p>
               ) : (
-                <ListaLlamadas llamadas={llamadas} vacio="" />
+                <>
+                  <ListaLlamadas llamadas={llamadas} vacio="" />
+                  {llamadas.length < llamadasTotal && (
+                    <button type="button" disabled={guardando}
+                      onClick={() => accion("mas-llamadas", async () => {
+                        const siguiente = llamadasPagina + 1;
+                        const r = await fetch(`/api/calls?ticketId=${encodeURIComponent(id)}&page=${siguiente}&pageSize=10`);
+                        const d = await r.json().catch(() => ({}));
+                        if (!r.ok) throw new Error(d.error || "No se pudieron cargar más llamadas.");
+                        setLlamadas([...llamadas, ...(d.calls as LlamadaApi[]).map(llamadaDesdeApi)]);
+                        setLlamadasPagina(siguiente);
+                      })}
+                      className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                      Mostrar más llamadas ({llamadas.length} de {llamadasTotal})
+                    </button>
+                  )}
+                </>
               )}
             </section>
           )}
 
           <section className="card mt-6 grid gap-3 p-6">
-            <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Comentarios</h2>
+            <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Comentarios{(ticket.comentariosTotal ?? ticket.comentarios.length) > 0 ? ` · ${ticket.comentariosTotal ?? ticket.comentarios.length}` : ""}</h2>
             {ticket.comentarios.length === 0 && <p className="text-muted-foreground">Todavía no hay comentarios.</p>}
             {ticket.comentarios.map((c) => (
               <p key={c.id} className="border-t border-border pt-2 text-sm">
@@ -330,6 +349,20 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 <span className="block font-mono text-caption text-muted-foreground">{fecha(c.fecha)}</span>
               </p>
             ))}
+            {(ticket.comentariosTotal ?? 0) > ticket.comentarios.length && (
+              <button type="button" disabled={guardando}
+                onClick={() => accion("mas-comentarios", async () => {
+                  const nuevo = limiteComentarios + 50;
+                  setLimiteComentarios(nuevo);
+                  const r = await fetch(`/api/tickets/${id}?comentarios=${nuevo}&historico=${limiteHistorico}`);
+                  const d = await r.json().catch(() => ({}));
+                  if (!r.ok) throw new Error(d.error || "No se pudieron cargar más comentarios.");
+                  setTicket(ticketDesdeApi(d as TicketApi));
+                })}
+                className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                Mostrar más comentarios ({ticket.comentarios.length} de {ticket.comentariosTotal})
+              </button>
+            )}
             {user.rol !== "cliente" && (
               <PlantillasRespuesta idBase="detalle" cliente={ticket.cliente} textoActual={comentario} onElegir={setComentario} />
             )}
@@ -355,7 +388,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                   <option value="SLA">SLA</option>
                   <option value="REAPERTURA">Reaperturas</option>
                   <option value="ENVIO">Envíos</option>
-                  <option value="LLAMADA">Llamadas</option>
+                  {user.rol !== "cliente" && <option value="LLAMADA">Llamadas</option>}
                 </select>
               </span>
             </div>
@@ -364,7 +397,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               <p className="text-muted-foreground">No hay eventos de este tipo en el histórico.</p>
             )}
             <ol className="relative ml-2 grid gap-4 border-l border-border pl-5">
-              {filtrarHistorico(historicoCompleto(ticket), filtroHistorico).map((a) => (
+              {eventosVisibles(filtrarHistorico(historicoCompleto(ticket), filtroHistorico), user.rol).map((a) => (
                 <li key={a.id} className="relative">
                   <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive" : "bg-primary"}`} />
                   <p className="flex flex-wrap items-center gap-2">
@@ -375,6 +408,20 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 </li>
               ))}
             </ol>
+            {(ticket.actividadesTotal ?? 0) > (ticket.actividades ?? []).length && (
+              <button type="button" disabled={guardando}
+                onClick={() => accion("mas-historico", async () => {
+                  const nuevo = limiteHistorico + 50;
+                  setLimiteHistorico(nuevo);
+                  const r = await fetch(`/api/tickets/${id}?comentarios=${limiteComentarios}&historico=${nuevo}`);
+                  const d = await r.json().catch(() => ({}));
+                  if (!r.ok) throw new Error(d.error || "No se pudo cargar más historial.");
+                  setTicket(ticketDesdeApi(d as TicketApi));
+                })}
+                className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                Mostrar más historial ({(ticket.actividades ?? []).length} de {ticket.actividadesTotal})
+              </button>
+            )}
           </section>
         </>
       )}
