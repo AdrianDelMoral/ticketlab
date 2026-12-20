@@ -10,7 +10,7 @@ import {
   ordenLlamadas, whereIncidencias, whereLlamadas,
 } from "../listados";
 import { filtrarAgentes, UMBRAL_CARGA_ALTA, type AgenteCoordinacion } from "../coordinacion";
-import { eventosVisibles, limiteDetalle } from "../ticket-detalle";
+import { cargarDetalle, eventosVisibles, limiteDetalle } from "../ticket-detalle";
 import { llamadaDesdeApi } from "../llamadas";
 import { ticketDesdeApi } from "../api-tickets";
 
@@ -32,8 +32,8 @@ describe("paginación de listados grandes", () => {
     });
     expect(metaPaginacion(99, 25, 230)).toMatchObject({ page: 10, desde: 226, hasta: 230, tieneSiguiente: false });
     expect(metaPaginacion(5, 25, 0)).toMatchObject({ page: 1, totalPages: 1, desde: 0, hasta: 0 });
-    expect(textoMostrando(metaPaginacion(2, 25, 230), "averías")).toBe("Mostrando 26–50 de 230 averías");
-    expect(textoMostrando(metaPaginacion(1, 25, 0), "averías")).toBe("Sin averías");
+    expect(textoMostrando(metaPaginacion(2, 25, 230), "avería")).toBe("Mostrando 26–50 de 230 averías");
+    expect(textoMostrando(metaPaginacion(1, 25, 0), "avería")).toBe("Sin averías");
   });
 
   it("paginar corta la página sin perder el total global", () => {
@@ -42,6 +42,19 @@ describe("paginación de listados grandes", () => {
     expect(pagina).toHaveLength(37);
     expect(pagina[0]).toBe(101);
     expect(pagination.total).toBe(137);
+  });
+
+  it("concordancia en paginación filtrada: singular con total 1", () => {
+    expect(textoMostrando(metaPaginacion(1, 25, 1), "agente")).toBe("Mostrando 1–1 de 1 agente");
+    expect(textoMostrando(metaPaginacion(1, 25, 1), "avería")).toBe("Mostrando 1–1 de 1 avería");
+    expect(textoMostrando(metaPaginacion(1, 25, 1), "llamada")).toBe("Mostrando 1–1 de 1 llamada");
+    expect(textoMostrando(metaPaginacion(1, 25, 1), "usuario")).toBe("Mostrando 1–1 de 1 usuario");
+    expect(textoMostrando(metaPaginacion(1, 25, 1), "notificación", "notificaciones"))
+      .toBe("Mostrando 1–1 de 1 notificación");
+    expect(textoMostrando(metaPaginacion(1, 25, 3), "agente")).toBe("Mostrando 1–3 de 3 agentes");
+    expect(textoMostrando(metaPaginacion(1, 25, 0), "agente")).toBe("Sin agentes");
+    expect(textoMostrando(metaPaginacion(1, 25, 0), "notificación", "notificaciones"))
+      .toBe("Sin notificaciones");
   });
 
   it("vista recordada válida, tabla por defecto", () => {
@@ -161,6 +174,46 @@ describe("cliente sin eventos de llamada", () => {
     expect(eventosVisibles(eventos, "coordinador")).toHaveLength(3);
   });
 
+  it("el total del historial se cuenta sobre eventos visibles por rol", async () => {
+    // Regresión: cliente con 1 evento visible + 1 llamada interna veía
+    // «1 de 2» y un «Mostrar más» que no desplegaba nada.
+    const capturar = () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const caja: { args?: any } = {};
+      const prisma = {
+        ticket: {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          findUnique: async (args: any) => {
+            caja.args = args;
+            return {
+              id: "seed-ticket-5", comments: [], shipments: [],
+              activities: [{ id: "a1", type: "CREADA" }],
+              _count: { comments: 0, activities: 1 },
+            };
+          },
+        },
+      };
+      return { prisma, caja };
+    };
+    const cliente = capturar();
+    const detalleCliente = await cargarDetalle(cliente.prisma, "seed-ticket-5", "cliente");
+    expect(cliente.caja.args.include.activities.where).toEqual({ type: { not: "LLAMADA" } });
+    expect(cliente.caja.args.include._count.select.activities)
+      .toEqual({ where: { type: { not: "LLAMADA" } } });
+    expect(detalleCliente._count.activities).toBe(1);
+    expect(detalleCliente.activities).toHaveLength(1);
+
+    const agente = capturar();
+    await cargarDetalle(agente.prisma, "seed-ticket-5", "agente");
+    expect(agente.caja.args.include.activities.where).toBeUndefined();
+    expect(agente.caja.args.include._count.select.activities).toBe(true);
+
+    // La UI calcula «Mostrar más» sobre visibles, no sobre el total bruto.
+    const modal = leer("src/components/DetalleIncidenciaModal.tsx");
+    expect(modal).toContain("historialVisible");
+    expect(modal).toContain("(t.actividadesTotal ?? 0) > historialVisible");
+  });
+
   it("la API de detalle excluye LLAMADA para cliente y limita comentarios/histórico", () => {
     const detalle = leer("src/lib/ticket-detalle.ts");
     expect(detalle).toContain('where: { type: { not: "LLAMADA" } }');
@@ -275,6 +328,27 @@ describe("popup Ver y listados sin historial de entrada", () => {
     expect(modal).toContain('user.rol !== "cliente" && t.apiId');
     expect(modal).toContain("eventosVisibles");
     expect(modal).toContain('user.rol !== "cliente" && <option value="LLAMADA">');
+  });
+
+  it("tablas de coordinación y llamadas encajan en PC sin scroll horizontal", () => {
+    // Regresión: min-w-[820px] + layout automático + nowrap desbordaba
+    // el contenedor en PC y dejaba Ver/incidencia fuera de pantalla.
+    const coord = leer("src/app/coordinacion/page.tsx");
+    const ui = leer("src/components/LlamadasUI.tsx");
+    for (const fuente of [coord, ui]) {
+      expect(fuente).toContain("table-fixed");
+      expect(fuente).toContain('min-w-[720px]');
+      expect(fuente).not.toContain('min-w-[820px]');
+    }
+    // Coordinación: anchos relativos que suman 100 y Ver siempre visible.
+    expect(coord).toContain('w-[19%]');
+    expect(coord).toContain('w-[8%] whitespace-nowrap px-3 py-3">Acciones');
+    expect(coord).not.toContain('hidden whitespace-nowrap px-4 py-3 xl:table-cell">Última actividad');
+    expect(coord).toContain("fechaPartes");
+    // Llamadas: incidencia visible sin depender de xl ni de scroll.
+    expect(ui).toContain('w-[8%] whitespace-nowrap px-3 py-3">Incidencia');
+    expect(ui).not.toContain('hidden whitespace-nowrap px-4 py-3 xl:table-cell">Incidencia');
+    expect(ui).toContain("Cliente / agente");
   });
 
   it("coordinación y llamadas: Ver, vistas, filtros y concordancia", () => {
