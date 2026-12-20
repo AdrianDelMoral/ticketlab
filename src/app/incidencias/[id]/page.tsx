@@ -408,7 +408,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 </li>
               ))}
             </ol>
-            {(ticket.actividadesTotal ?? 0) > (ticket.actividades ?? []).length && (
+            {(ticket.actividadesTotal ?? 0) > eventosVisibles(ticket.actividades ?? [], user.rol).length && (
               <button type="button" disabled={guardando}
                 onClick={() => accion("mas-historico", async () => {
                   const nuevo = limiteHistorico + 50;
@@ -419,7 +419,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                   setTicket(ticketDesdeApi(d as TicketApi));
                 })}
                 className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                Mostrar más historial ({(ticket.actividades ?? []).length} de {ticket.actividadesTotal})
+                Mostrar más historial ({eventosVisibles(ticket.actividades ?? [], user.rol).length} de {ticket.actividadesTotal})
               </button>
             )}
           </section>
