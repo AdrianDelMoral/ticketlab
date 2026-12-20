@@ -39,6 +39,7 @@ model User {
   comments        Comment[]
   activities      Activity[]
   notifications   Notification[]
+  replyTemplates  ReplyTemplate[]
 }
 
 model Category {
@@ -102,4 +103,16 @@ model Notification {
   createdAt DateTime @default(now())
 
   @@index([userId, read])
+}
+
+// Plantilla de respuesta rápida guardada por un usuario de soporte.
+model ReplyTemplate {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
