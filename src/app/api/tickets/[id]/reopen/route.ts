@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { ticketInclude } from "@/lib/ticket-include";
+import { cargarDetalle } from "@/lib/ticket-detalle";
 import { rolDesdeApi } from "@/lib/roles";
 import { estadoTrasReapertura, etiquetaMotivo, validarReapertura } from "@/lib/resolucion";
 import { notificar } from "@/lib/notificar";
@@ -36,7 +36,7 @@ export async function POST(
   const actor = session.user.name ?? "Alguien";
   const motivo = etiquetaMotivo(v.datos.motivo);
   const descripcion = `${actor} reabrió la incidencia: ${motivo}${v.datos.detalle ? `. ${v.datos.detalle}` : ""}`;
-  const ticket = await prisma.ticket.update({
+  await prisma.ticket.update({
     where: { id },
     data: {
       status: estadoTrasReapertura(existe.assigneeId),
@@ -44,8 +44,8 @@ export async function POST(
       reopenCount: { increment: 1 },
       activities: { create: { type: "REAPERTURA", description: descripcion, authorId: session.user.id! } },
     },
-    include: ticketInclude,
   });
+  const ticket = await cargarDetalle(prisma, id, rol);
   const responsables = await prisma.user.findMany({
     where: { role: { in: ["COORDINADOR", "ADMIN"] } }, select: { id: true },
   });
