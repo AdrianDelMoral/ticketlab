@@ -7,12 +7,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   session: { strategy: "jwt" },
   providers: [GitHub, Credentials({
-    credentials: { email: {}, password: {} },
+    credentials: { username: {}, password: {} },
     async authorize(credentials) {
-      const email = String(credentials?.email ?? ""); const password = String(credentials?.password ?? "");
-      if (!email || !password) return null;
+      const username = String(credentials?.username ?? "").trim().toLowerCase(); const password = String(credentials?.password ?? "");
+      if (!username || !password) return null;
       const prisma = await getPrisma();
-      const user = await prisma.user.findUnique({ where: { email } });
+      const user = await prisma.user.findFirst({ where: { OR: [{ username }, { email: username }] } });
       if (!user?.passwordHash) return null;
       const ok = await bcrypt.compare(password, user.passwordHash);
       return ok ? { id: user.id, name: user.name, email: user.email, role: user.role } : null;
