@@ -246,7 +246,7 @@ function Llamadas() {
             <ListaLlamadas llamadas={llamadas} vacio="" />
           )}
 
-          <ControlesPaginacion pagination={pagination} sustantivo="llamadas"
+          <ControlesPaginacion pagination={pagination} sustantivo="llamada"
             cargando={cargandoLista}
             onPagina={setPagina}
             onTamano={(n) => { setTamano(n); setPagina(1); }} />
