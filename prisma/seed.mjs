@@ -3,7 +3,8 @@ const prisma = new PrismaClient();
 const HASH_DEMO = "$2b$10$NkaXPwGsYLF0yEpYl.eQq.81CbKM5XpyMME4v4h1A8m11sMH29GbK";
 const users = [
  ["u-admin","Adrián","admin@ticketlab.local","ADMIN","adelmor7"],
- ["u-tecnico","Sara","tecnico@ticketlab.demo","TECNICO","sruiz"],
+ ["u-tecnico","Sara","tecnico@ticketlab.demo","AGENTE","sruiz"],
+ ["u-coordinador","Marta","coordinador@ticketlab.demo","COORDINADOR","mlopez"],
  ["u-cliente","Laura","cliente@ticketlab.demo","CLIENTE","lgarcia"],
 ];
 for (const [id,name,email,role,username] of users) {
