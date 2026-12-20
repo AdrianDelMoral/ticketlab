@@ -5,6 +5,8 @@ import { validarNuevoTicket, validarPatchTicket } from "@/lib/api-tickets";
 import { ticketInclude } from "@/lib/ticket-include";
 import { esRolAsignableApi, puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { estadoDesdeApi, prioridadDesdeApi } from "@/lib/api-tickets";
+import { notificar } from "@/lib/notificar";
+import { textoAsignacion, textoEstado, textoNueva } from "@/lib/notifications";
 
 
 const sinBd = () => NextResponse.json({ error: "DATABASE_URL no configurada" }, { status: 503 });
@@ -13,8 +15,12 @@ const rolDe = (session: { user?: unknown } | null) =>
 
 export async function GET() {
   if (!hasDatabase) return NextResponse.json({ source: "local", tickets: [] });
+  const session = await auth();
   const prisma = await getPrisma();
   const tickets = await prisma.ticket.findMany({
+    ...(session?.user && rolDe(session) === "cliente"
+      ? { where: { creatorId: session.user.id! } }
+      : {}),
     include: ticketInclude,
     orderBy: { createdAt: "desc" },
   });
@@ -39,8 +45,12 @@ export async function POST(req: Request) {
     },
     include: ticketInclude,
   });
-  const ticket = creada;
-  return NextResponse.json(ticket, { status: 201 });
+  const responsables = await prisma.user.findMany({
+    where: { role: { in: ["COORDINADOR", "ADMIN"] } }, select: { id: true },
+  });
+  await notificar(prisma, responsables.map((u: { id: string }) => u.id), session.user.id!,
+    "NUEVA", textoNueva(session.user.name ?? "Alguien", creada.number, creada.title), creada.id);
+  return NextResponse.json(creada, { status: 201 });
 }
 
 export async function PATCH(req: Request) {
@@ -53,7 +63,7 @@ export async function PATCH(req: Request) {
   const v = validarPatchTicket(await req.json().catch(() => ({})));
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
   const prisma = await getPrisma();
-  const existe = await prisma.ticket.findUnique({ where: { id: v.datos.id }, select: { id: true, status: true, priority: true, assigneeId: true, assignee: { select: { name: true } } } });
+  const existe = await prisma.ticket.findUnique({ where: { id: v.datos.id }, select: { id: true, number: true, title: true, creatorId: true, status: true, priority: true, assigneeId: true, assignee: { select: { name: true } } } });
   if (!existe) return NextResponse.json({ error: "Incidencia no encontrada." }, { status: 404 });
   if (v.datos.assigneeId !== undefined && !puedeReasignar(rol) &&
       (v.datos.assigneeId !== session.user.id || v.datos.status === undefined))
@@ -82,6 +92,12 @@ export async function PATCH(req: Request) {
     data: { ...cambios, ...(actividades.length ? { activities: { create: actividades } } : {}) },
     include: ticketInclude,
   });
+  if (cambios.assigneeId && cambios.assigneeId !== existe.assigneeId)
+    await notificar(prisma, [cambios.assigneeId], session.user.id!, "ASIGNACION",
+      textoAsignacion(actor, existe.number, existe.title), id);
+  if (cambios.status && cambios.status !== existe.status)
+    await notificar(prisma, [existe.creatorId], session.user.id!, "ESTADO",
+      textoEstado(actor, existe.number, estadoDesdeApi(cambios.status)), id);
   return NextResponse.json(ticket);
 }
 
