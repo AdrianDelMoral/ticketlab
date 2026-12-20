@@ -87,7 +87,10 @@ export default function Coordinacion() {
   return (
     <main className="mx-auto max-w-5xl px-5 py-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/" className="btn-ghost cursor-pointer font-mono uppercase">← Volver al dashboard</Link>
+        <span className="flex flex-wrap items-center gap-2">
+          <Link href="/" className="btn-ghost cursor-pointer font-mono uppercase">← Volver al dashboard</Link>
+          <Link href="/llamadas" className="btn-ghost cursor-pointer font-mono uppercase">Llamadas</Link>
+        </span>
         <button onClick={() => signOut({ redirect: false })} className="inline-flex cursor-pointer items-center gap-2 rounded-control bg-destructive-soft px-4 py-2.5 font-semibold text-destructive ring-1 ring-destructive/25 transition hover:bg-destructive hover:text-primary-foreground" aria-label="Cerrar sesión"><span aria-hidden="true">⎋</span> Cerrar sesión</button>
       </header>
       <p className="mt-8 font-mono text-caption uppercase tracking-[.3em] text-primary">Coordinación · Equipo de soporte</p>
@@ -96,6 +99,7 @@ export default function Coordinacion() {
         Carga, resueltas, fuera de SLA, reaperturas, tiempo medio y gestiones
         realizadas por cada persona. Una gestión es un comentario, un cambio de
         estado o prioridad, una asignación, una reapertura o un envío gestionado.
+        Las llamadas registradas se cuentan aparte por agente.
       </p>
       {error && <p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
       {!datos && !error && <CoordinacionSkeleton />}
@@ -117,7 +121,7 @@ export default function Coordinacion() {
             ))}
           </section>
           <p className="mt-3 font-mono text-caption uppercase tracking-widest text-muted-foreground">
-            {t.agentes} personas en el equipo · {t.incidencias} incidencias · {t.reaperturas} reaperturas · última actividad {fecha(t.ultimaActividad)}
+            {t.agentes} personas en el equipo · {t.incidencias} incidencias · {t.reaperturas} reaperturas · {t.llamadas} llamadas registradas ({t.llamadasResueltas} resueltas en llamada) · {t.rellamadasPendientes} rellamadas pendientes · última actividad {fecha(t.ultimaActividad)}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
@@ -156,11 +160,14 @@ export default function Coordinacion() {
                   <Metrica etiqueta="Fuera de SLA" valor={a.fueraSla} alerta={a.fueraSla > 0} />
                   <Metrica etiqueta="Reaperturas" valor={a.reaperturas} />
                   <Metrica etiqueta="Tiempo medio" valor={formatearDuracion(a.tiempoMedioMs)} />
+                  <Metrica etiqueta="Llamadas" valor={a.llamadas} />
+                  <Metrica etiqueta="Rellamadas" valor={a.rellamadasPendientes} />
+                  <Metrica etiqueta="Duración media" valor={a.duracionMediaLlamadaMin === null ? "—" : `${String(a.duracionMediaLlamadaMin).replace(".", ",")} min`} />
                 </div>
                 <p className="border-t border-border pt-3 font-mono text-caption uppercase tracking-widest text-muted-foreground">
                   {a.comentarios} comentarios · {a.cambiosEstado} cambios de estado ·{" "}
                   {a.asignaciones} asignaciones · {a.reaperturasRealizadas} reaperturas hechas ·{" "}
-                  {a.enviosGestionados} envíos gestionados
+                  {a.enviosGestionados} envíos gestionados · {a.llamadasResueltas} llamadas resueltas en llamada
                   {a.cambiosPrioridad > 0 ? ` · ${a.cambiosPrioridad} cambios de prioridad` : ""}
                 </p>
               </article>
