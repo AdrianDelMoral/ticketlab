@@ -32,6 +32,16 @@ const fecha = (iso?: string | null) =>
       })
     : "Sin actividad";
 
+// Fecha en dos líneas (día y hora) para que la columna quepa sin
+// empujar la tabla fuera del contenedor.
+const fechaPartes = (iso?: string | null): [string, string] =>
+  iso
+    ? [
+        new Date(iso).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" }),
+        new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }),
+      ]
+    : ["Sin actividad", ""];
+
 const duracionLlamada = (a: AgenteCoordinacion) =>
   a.duracionMediaLlamadaMin === null
     ? "—"
@@ -291,49 +301,60 @@ export default function Coordinacion() {
             </div>
           ) : vista === "tabla" ? (
             <div className="card mt-4 overflow-x-auto">
-              <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+              {/* table-fixed + anchos relativos: en PC encaja en el
+                  contenedor sin scroll horizontal y «Ver» siempre
+                  visible; el scroll queda solo para móvil. */}
+              <table className="w-full min-w-[720px] table-fixed border-collapse text-left text-[13px]">
                 <thead>
-                  <tr className="border-b border-border font-mono text-caption uppercase tracking-widest text-muted-foreground">
-                    <th scope="col" className="whitespace-nowrap px-4 py-3">#</th>
-                    <th scope="col" className="px-4 py-3">Agente</th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-3">Gestiones</th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-3">Activas</th>
-                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 md:table-cell">Resueltas</th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-3">Fuera de SLA</th>
-                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Llamadas</th>
-                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Rellamadas</th>
-                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 xl:table-cell">Tiempo medio</th>
-                    <th scope="col" className="hidden whitespace-nowrap px-4 py-3 xl:table-cell">Última actividad</th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-3">Acciones</th>
+                  <tr className="border-b border-border font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+                    <th scope="col" className="w-[4%] whitespace-nowrap px-3 py-3">#</th>
+                    <th scope="col" className="w-[19%] px-3 py-3">Agente</th>
+                    <th scope="col" className="w-[9%] whitespace-nowrap px-3 py-3">Gestiones</th>
+                    <th scope="col" className="w-[8%] whitespace-nowrap px-3 py-3">Activas</th>
+                    <th scope="col" className="hidden w-[9%] whitespace-nowrap px-3 py-3 md:table-cell">Resueltas</th>
+                    <th scope="col" className="w-[11%] whitespace-nowrap px-3 py-3">Fuera de SLA</th>
+                    <th scope="col" className="hidden w-[11%] whitespace-nowrap px-3 py-3 lg:table-cell">Llamadas</th>
+                    <th scope="col" className="hidden w-[10%] whitespace-nowrap px-3 py-3 xl:table-cell">Tiempo medio</th>
+                    <th scope="col" className="hidden w-[11%] whitespace-nowrap px-3 py-3 xl:table-cell">Última actividad</th>
+                    <th scope="col" className="w-[8%] whitespace-nowrap px-3 py-3">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
                   {agentes.map((a, i) => (
                     <tr key={a.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-caption text-primary">
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-caption text-primary">
                         {String((pagination.page - 1) * pagination.pageSize + i + 1).padStart(2, "0")}
                       </td>
-                      <td className="max-w-xs px-4 py-3">
+                      <td className="min-w-0 px-3 py-3">
                         <p className="truncate font-semibold" title={a.nombre}>{a.nombre}</p>
-                        <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                        <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground" title={`${a.usuario ?? "sin usuario"} · ${a.rol}`}>
                           {a.usuario ?? "sin usuario"} · {a.rol}
                         </p>
                       </td>
-                      <td className="px-4 py-3 font-mono">{a.gestiones}</td>
-                      <td className="px-4 py-3 font-mono">{a.activas}</td>
-                      <td className="hidden px-4 py-3 font-mono md:table-cell">{a.resueltas}</td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3 font-mono">{a.gestiones}</td>
+                      <td className="px-3 py-3 font-mono">{a.activas}</td>
+                      <td className="hidden px-3 py-3 font-mono md:table-cell">{a.resueltas}</td>
+                      <td className="min-w-0 px-3 py-3">
                         {a.fueraSla > 0
-                          ? <span className="pill whitespace-nowrap bg-destructive text-primary-foreground">{a.fueraSla} fuera de SLA</span>
+                          ? <span className="pill inline-block max-w-full truncate align-middle bg-destructive text-primary-foreground" title={`${a.fueraSla} fuera de SLA`}>{a.fueraSla} fuera de SLA</span>
                           : <span className="font-mono text-muted-foreground">0</span>}
                       </td>
-                      <td className="hidden px-4 py-3 font-mono lg:table-cell">{a.llamadas}</td>
-                      <td className="hidden px-4 py-3 font-mono lg:table-cell">{a.rellamadasPendientes}</td>
-                      <td className="hidden whitespace-nowrap px-4 py-3 font-mono xl:table-cell">{formatearDuracion(a.tiempoMedioMs)}</td>
-                      <td className="hidden whitespace-nowrap px-4 py-3 font-mono text-caption text-muted-foreground xl:table-cell">{fecha(a.ultimaActividad)}</td>
-                      <td className="px-4 py-3">
+                      <td className="hidden min-w-0 px-3 py-3 lg:table-cell">
+                        <span className="font-mono">{a.llamadas}</span>
+                        <span className="block truncate font-mono text-caption text-muted-foreground" title={plural(a.rellamadasPendientes, "rellamada pendiente", "rellamadas pendientes")}>
+                          {plural(a.rellamadasPendientes, "rellamada")}
+                        </span>
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-3 font-mono xl:table-cell">{formatearDuracion(a.tiempoMedioMs)}</td>
+                      <td className="hidden px-3 py-3 font-mono text-caption text-muted-foreground xl:table-cell">
+                        <span className="block whitespace-nowrap">{fechaPartes(a.ultimaActividad)[0]}</span>
+                        {fechaPartes(a.ultimaActividad)[1] && (
+                          <span className="block whitespace-nowrap">{fechaPartes(a.ultimaActividad)[1]}</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
                         <button type="button" onClick={() => setAgenteAbierto(a)}
-                          className="btn-primary cursor-pointer px-4 py-2 text-sm"
+                          className="btn-primary cursor-pointer whitespace-nowrap px-4 py-2 text-sm"
                           aria-label={`Ver detalle de ${a.nombre}`}>
                           Ver
                         </button>
@@ -378,7 +399,7 @@ export default function Coordinacion() {
             </section>
           )}
 
-          <ControlesPaginacion pagination={pagination} sustantivo="agentes"
+          <ControlesPaginacion pagination={pagination} sustantivo="agente"
             cargando={cargandoLista}
             onPagina={setPagina}
             onTamano={(n) => { setTamano(n); setPagina(1); }} />
