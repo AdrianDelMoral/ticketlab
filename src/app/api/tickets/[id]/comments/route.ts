@@ -21,6 +21,9 @@ export async function POST(
     data: { body: v.datos.body, ticketId: id, authorId: session.user.id! },
     include: { author: usuarioPublicoSelect },
   });
+  await prisma.activity.create({
+    data: { type: "COMENTARIO", description: `${session.user.name ?? "Alguien"} comentó en la incidencia`, authorId: session.user.id!, ticketId: id },
+  });
   const actualizado = await prisma.ticket.findUnique({ where: { id }, include: ticketInclude });
   return NextResponse.json(actualizado, { status: 201 });
 }
