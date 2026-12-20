@@ -7,6 +7,8 @@ import type { Ticket, User } from "@/lib/model";
 import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { fueraDeSla } from "@/lib/ticket-utils";
+import PlantillasRespuesta from "@/components/PlantillasRespuesta";
+import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
 
 interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 const fecha = (iso?: string) =>
@@ -25,6 +27,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [aviso, setAviso] = useState("");
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [filtroHistorico, setFiltroHistorico] = useState("TODOS");
 
   useEffect(() => {
     if (!session?.user) return;
@@ -142,22 +145,48 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 <span className="block font-mono text-caption text-muted-foreground">{fecha(c.fecha)}</span>
               </p>
             ))}
+            {user.rol !== "cliente" && (
+              <PlantillasRespuesta idBase="detalle" cliente={ticket.cliente} textoActual={comentario} onElegir={setComentario} />
+            )}
             <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); comentar(); }}>
               <input value={comentario} onChange={(e) => setComentario(e.target.value)} placeholder="Añadir comentario…" className="input" aria-label="Nuevo comentario" />
               <button disabled={guardando} className="btn-ghost shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">Comentar</button>
             </form>
           </section>
 
-          <section className="card mt-6 grid gap-3 p-6">
-            <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Historial de actividad</h2>
-            {(ticket.actividades ?? []).length === 0 && <p className="text-muted-foreground">Sin actividad registrada.</p>}
-            <ul className="grid gap-1">
-              {(ticket.actividades ?? []).map((a) => (
-                <li key={a.id} className="font-mono text-caption text-muted-foreground">
-                  <span className="text-primary">{fecha(a.fecha)}</span> · {a.descripcion}
+          <section id="historico" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Histórico de la incidencia</h2>
+              <span className="inline-flex items-center gap-2">
+                <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="filtro-historico">Tipo</label>
+                <select id="filtro-historico" value={filtroHistorico} onChange={(e) => setFiltroHistorico(e.target.value)}
+                  className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground">
+                  <option value="TODOS">Todo</option>
+                  <option value="CREADA">Creación</option>
+                  <option value="ESTADO">Estado</option>
+                  <option value="PRIORIDAD">Prioridad</option>
+                  <option value="ASIGNACION">Asignación</option>
+                  <option value="COMENTARIO">Comentarios</option>
+                  <option value="SLA">SLA</option>
+                </select>
+              </span>
+            </div>
+            {historicoCompleto(ticket).length === 0 && <p className="text-muted-foreground">Sin actividad registrada.</p>}
+            {historicoCompleto(ticket).length > 0 && filtrarHistorico(historicoCompleto(ticket), filtroHistorico).length === 0 && (
+              <p className="text-muted-foreground">No hay eventos de este tipo en el histórico.</p>
+            )}
+            <ol className="relative ml-2 grid gap-4 border-l border-border pl-5">
+              {filtrarHistorico(historicoCompleto(ticket), filtroHistorico).map((a) => (
+                <li key={a.id} className="relative">
+                  <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" ? "bg-destructive" : "bg-primary"}`} />
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className={`pill ${a.tipo === "SLA" ? "bg-destructive text-primary-foreground" : "bg-accent-soft text-accent"}`}>{etiquetaHistorico(a.tipo)}</span>
+                    <span className="font-mono text-caption text-muted-foreground">{fecha(a.fecha)} · {a.autor}</span>
+                  </p>
+                  <p className="mt-1 text-sm">{a.descripcion}</p>
                 </li>
               ))}
-            </ul>
+            </ol>
           </section>
         </>
       )}
