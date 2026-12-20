@@ -1,4 +1,4 @@
-import type { Estado, Prioridad, Ticket } from "./model";
+import type { Estado, Notificacion, Prioridad, Ticket } from "./model";
 
 export const ESTADOS_API = ["ABIERTA", "EN_CURSO", "RESUELTA"] as const;
 export const PRIORIDADES_API = ["BAJA", "MEDIA", "ALTA"] as const;
@@ -142,3 +142,12 @@ export function validarNuevoUsuario(b: Record<string, unknown>): Resultado<{
     return { ok: false, error: "La contraseña inicial debe tener entre 8 y 128 caracteres." };
   return { ok: true, datos: { name, username, role: role as RolUsuarioApi, password } };
 }
+
+export interface NotificacionApi {
+  id: string; type: string; text: string; ticketId: string | null;
+  read: boolean; createdAt: string;
+}
+export const notificacionDesdeApi = (n: NotificacionApi): Notificacion => ({
+  id: n.id, tipo: n.type, texto: n.text, ticketApiId: n.ticketId,
+  leida: n.read, fecha: n.createdAt,
+});
