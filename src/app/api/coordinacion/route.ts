@@ -20,20 +20,31 @@ export async function GET() {
     );
   if (!hasDatabase) return NextResponse.json({ error: "DATABASE_URL no configurada" }, { status: 503 });
   const prisma = await getPrisma();
-  const [users, rows] = await Promise.all([
+  const [users, rows, callRows] = await Promise.all([
     prisma.user.findMany({
       where: { role: { in: [...ROLES_ASIGNABLES_API] } },
       select: { id: true, name: true, username: true, role: true },
       orderBy: { name: "asc" },
     }),
     prisma.ticket.findMany({ include: ticketInclude, orderBy: { createdAt: "desc" } }),
+    prisma.callLog.findMany({
+      select: { agentId: true, outcome: true, durationMin: true, callbackAt: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    }),
   ]);
   // Fechas Prisma (Date) a ISO para reutilizar el mapeo compartido.
   const tickets = (JSON.parse(JSON.stringify(rows)) as TicketApi[]).map(ticketDesdeApi);
   const personas = users.map((u: { id: string; name: string; username: string | null; role: string }) => ({
     id: u.id, nombre: u.name, usuario: u.username, rol: rolDesdeApi(u.role),
   }));
-  const { agentes, totales } = metricasCoordinacion(tickets, personas);
+  const llamadas = (callRows as { agentId: string; outcome: string; durationMin: number; callbackAt: Date | null; createdAt: Date }[])
+    .map((c) => ({
+      agenteId: c.agentId, resultado: c.outcome, duracionMin: c.durationMin,
+      fecha: new Date(c.createdAt).toISOString(),
+      rellamadaEn: c.callbackAt ? new Date(c.callbackAt).toISOString() : null,
+    }));
+  const { agentes, totales } = metricasCoordinacion(tickets, personas, new Date(), llamadas);
   return NextResponse.json({
     source: "postgresql",
     generadoEn: new Date().toISOString(),
