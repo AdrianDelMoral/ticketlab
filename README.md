@@ -35,8 +35,26 @@ búsqueda y estado. Cada incidencia guarda su historial de actividad
 autor y fecha). SLA de 48 horas: una incidencia sin resolver creada
 hace más de 48 h muestra el aviso «Fuera de SLA · revisar» y se puede
 filtrar por fuera de SLA; no se prioriza automáticamente, solo avisa de
-que hay que revisar qué ocurre. Coordinador y admin ven estadísticas
-por agente (asignadas, resueltas y fuera de SLA). El admin tiene un
+que hay que revisar qué ocurre. El detalle tiene un apartado propio de
+SLA con tiempo: si está en SLA o fuera, cuánto lleva abierta, cuánto
+queda para las 48 h o cuánto se ha pasado, la fecha/hora límite y una
+barra de progreso del plazo; si está resuelta, si se resolvió dentro o
+fuera de SLA y en cuánto tiempo. La tarjeta del dashboard resume ese
+tiempo («En SLA · quedan 43 h», «Fuera de SLA · +1 d 1 h»). Coordinador
+y admin ven estadísticas por agente (asignadas, resueltas y fuera de
+SLA) y tienen un panel de coordinación (`/coordinacion`, enlace desde
+las estadísticas del dashboard) para ver cómo van los agentes:
+totales del equipo y, por persona, asignadas, abiertas, en curso,
+activas, resueltas, fuera de SLA, reaperturas, tiempo medio de
+resolución, comentarios, cambios de estado, asignaciones, envíos
+gestionados, gestiones realizadas y última actividad, ordenable por
+gestiones, carga, fuera de SLA, resueltas o tiempo medio. Una
+«gestión realizada» es un comentario escrito, un cambio de estado o
+de prioridad, una asignación/desasignación, una reapertura realizada
+o un envío gestionado (registrarlo o cambiar su estado); la actividad
+de comentario del histórico no se cuenta dos veces y crear una
+incidencia no cuenta como gestión. Agente y cliente no pueden ver el
+panel ni su API (403). El admin tiene un
 vista de detalle por incidencia
 (`/incidencias/[id]`, con descripción, fechas, comentarios, historial
 y acciones según rol; cliente solo ve las suyas) y notificaciones
@@ -96,6 +114,7 @@ Endpoints:
 - `POST /api/tickets/[id]/reopen` — reabrir una resuelta con motivo obligatorio (cliente dueño o soporte).
 - `POST /api/tickets/[id]/shipments` — registrar envío de equipo (solo soporte).
 - `PATCH /api/shipments/[id]` — actualizar estado/seguimiento/nota de un envío (solo soporte).
+- `GET /api/coordinacion` — totales del equipo y métricas por agente (solo coordinador y admin; agente y cliente reciben 403).
 
 Las respuestas nunca incluyen `passwordHash`.
 
@@ -129,6 +148,7 @@ UI conectada a API + PostgreSQL, dashboard, búsqueda, filtros por
 estado/asignado/fuera de SLA, comentarios, historial de actividad,
 asignación, vista de detalle con histórico en línea de tiempo,
 notificaciones, plantillas de respuesta rápida, reapertura con
-motivo, tiempo medio de resolución, envíos de equipos, estadísticas
-por agente, panel de admin de usuarios,
+motivo, tiempo medio de resolución, envíos de equipos, apartado de
+SLA con tiempo y barra de progreso, estadísticas por agente, panel de
+coordinación para ver cómo van los agentes, panel de admin de usuarios,
 avisos visuales y tests de lógica y validación.
