@@ -36,16 +36,16 @@ export const prioridadHaciaApi = (p: Prioridad): PrioridadApi =>
 
 export interface UsuarioApi { id: string; name: string; email: string; username?: string | null; role: string }
 export interface ComentarioApi {
-  id: string; body: string; createdAt: string; author: UsuarioApi;
+  id: string; body: string; createdAt: string; authorId?: string; author: UsuarioApi;
 }
 export interface ActividadApi {
   id: string; type: string; description: string; createdAt: string;
-  author: UsuarioApi | null;
+  authorId?: string | null; author: UsuarioApi | null;
 }
 export interface EnvioApi {
   id: string; type: string; status: string; tracking?: string | null;
   note?: string | null; createdAt: string; shippedAt?: string | null;
-  deliveredAt?: string | null; author: UsuarioApi;
+  deliveredAt?: string | null; authorId?: string; author: UsuarioApi;
 }
 export interface TicketApi {
   id: string; number: number; title: string; description: string;
@@ -74,16 +74,16 @@ export function ticketDesdeApi(t: TicketApi): Ticket {
     reaperturas: t.reopenCount ?? 0,
     envios: (t.shipments ?? []).map((e) => ({
       id: e.id, tipo: e.type, estado: e.status, seguimiento: e.tracking ?? null,
-      nota: e.note ?? null, autor: e.author.name, fecha: e.createdAt,
+      nota: e.note ?? null, autor: e.author.name, autorId: e.authorId ?? e.author.id, fecha: e.createdAt,
       enviadoEn: e.shippedAt ?? null, entregadoEn: e.deliveredAt ?? null,
     })),
     comentarios: (t.comments ?? []).map((c) => ({
-      id: c.id, ticketId: t.number, autor: c.author.name,
+      id: c.id, ticketId: t.number, autor: c.author.name, autorId: c.authorId ?? c.author.id,
       texto: c.body, fecha: c.createdAt,
     })),
     actividades: (t.activities ?? []).map((a) => ({
       id: a.id, tipo: a.type, descripcion: a.description,
-      autor: a.author?.name ?? "Sistema", fecha: a.createdAt,
+      autor: a.author?.name ?? "Sistema", autorId: a.authorId ?? a.author?.id ?? null, fecha: a.createdAt,
     })),
   };
 }

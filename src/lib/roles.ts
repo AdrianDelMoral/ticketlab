@@ -20,3 +20,9 @@ export const puedeCambiarEstado = (rol: Rol) => rol !== "cliente";
 export const puedeReasignar = (rol: Rol) => rol === "coordinador" || rol === "admin";
 export const puedeBorrar = (rol: Rol, esCreador: boolean) =>
   rol === "coordinador" || rol === "admin" || esCreador;
+
+// Panel de coordinación: solo coordinador y admin ven cómo van los
+// agentes (ni agente ni cliente, tampoco por API).
+export const puedeVerCoordinacion = (rol: Rol) => rol === "coordinador" || rol === "admin";
+export const puedeVerCoordinacionApi = (role: string | undefined | null) =>
+  puedeVerCoordinacion(rolDesdeApi(role));
