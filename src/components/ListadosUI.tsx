@@ -12,10 +12,12 @@ import { Spinner } from "@/components/Cargando";
 // cargar miles de opciones en un <select>.
 
 export function ControlesPaginacion({
-  pagination, sustantivo, onPagina, onTamano, cargando = false,
+  pagination, sustantivo, sustantivoPlural, onPagina, onTamano, cargando = false,
 }: {
   pagination: Paginacion;
+  /** En singular («agente»); el plural se deriva o se pasa aparte. */
   sustantivo: string;
+  sustantivoPlural?: string;
   onPagina: (page: number) => void;
   onTamano: (pageSize: number) => void;
   cargando?: boolean;
@@ -23,11 +25,11 @@ export function ControlesPaginacion({
   const boton =
     "inline-flex cursor-pointer items-center gap-2 rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground transition hover:ring-1 hover:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50";
   return (
-    <nav aria-label={`Paginación de ${sustantivo}`}
+    <nav aria-label={`Paginación de ${sustantivoPlural ?? `${sustantivo}s`}`}
       className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
       <p className="flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
         {cargando && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Actualizando listado" />}
-        {textoMostrando(pagination, sustantivo)}
+        {textoMostrando(pagination, sustantivo, sustantivoPlural)}
         {pagination.total > 0 && <> · página {pagination.page} de {pagination.totalPages}</>}
       </p>
       <span className="ml-auto flex flex-wrap items-center gap-2">

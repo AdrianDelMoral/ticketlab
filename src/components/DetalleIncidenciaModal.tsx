@@ -122,6 +122,8 @@ export default function DetalleIncidenciaModal({
   const eventos = ticket
     ? eventosVisibles(filtrarHistorico(historicoCompleto(ticket), filtroHistorico), user.rol)
     : [];
+  // «Mostrar más» se calcula sobre eventos visibles para este rol.
+  const historialVisible = eventosVisibles(t.actividades ?? [], user.rol).length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6"
@@ -426,7 +428,7 @@ export default function DetalleIncidenciaModal({
                     </li>
                   ))}
                 </ol>
-                {(t.actividadesTotal ?? 0) > (t.actividades ?? []).length && (
+                {(t.actividadesTotal ?? 0) > historialVisible && (
                   <button type="button" disabled={guardando === "mas-historico"}
                     onClick={() => accion("mas-historico", async () => {
                       const nuevo = limiteHistorico + 50;
@@ -434,7 +436,7 @@ export default function DetalleIncidenciaModal({
                       await cargar(limiteComentarios, nuevo);
                     })}
                     className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                    Mostrar más historial ({(t.actividades ?? []).length} de {t.actividadesTotal})
+                    Mostrar más historial ({historialVisible} de {t.actividadesTotal})
                   </button>
                 )}
               </section>

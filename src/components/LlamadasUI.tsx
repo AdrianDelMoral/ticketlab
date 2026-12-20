@@ -134,48 +134,59 @@ export function TablaLlamadas({ llamadas, vacio }: { llamadas: RegistroLlamada[]
   const ahora = new Date();
   return (
     <div className="card mt-4 overflow-x-auto">
-      <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+      {/* table-fixed + anchos relativos y columnas fusionadas
+          (cliente/agente, duración en fecha): en PC encaja sin
+          scroll horizontal y la incidencia siempre visible. */}
+      <table className="w-full min-w-[720px] table-fixed border-collapse text-left text-[13px]">
         <thead>
-          <tr className="border-b border-border font-mono text-caption uppercase tracking-widest text-muted-foreground">
-            <th scope="col" className="whitespace-nowrap px-4 py-3">Fecha</th>
-            <th scope="col" className="whitespace-nowrap px-4 py-3">Tipificación</th>
-            <th scope="col" className="whitespace-nowrap px-4 py-3">Resultado</th>
-            <th scope="col" className="px-4 py-3">Resumen</th>
-            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Cliente</th>
-            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Agente</th>
-            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 md:table-cell">Duración</th>
-            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 xl:table-cell">Incidencia</th>
+          <tr className="border-b border-border font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+            <th scope="col" className="w-[13%] whitespace-nowrap px-3 py-3">Fecha</th>
+            <th scope="col" className="w-[15%] whitespace-nowrap px-3 py-3">Tipificación</th>
+            <th scope="col" className="w-[19%] whitespace-nowrap px-3 py-3">Resultado</th>
+            <th scope="col" className="w-[31%] px-3 py-3">Resumen</th>
+            <th scope="col" className="hidden w-[14%] whitespace-nowrap px-3 py-3 lg:table-cell">Cliente / agente</th>
+            <th scope="col" className="w-[8%] whitespace-nowrap px-3 py-3">Incidencia</th>
           </tr>
         </thead>
         <tbody>
           {llamadas.map((l) => {
             const pendiente = esRellamadaPendiente(l, ahora);
             const vencida = l.resultado === "RELLAMADA_PROGRAMADA" && !!l.rellamadaEn && !pendiente;
+            const dia = new Date(l.fecha).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" });
+            const hora = new Date(l.fecha).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
             return (
               <tr key={l.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
-                <td className="whitespace-nowrap px-4 py-3 font-mono text-caption text-muted-foreground">
-                  {fechaLlamada(l.fecha)}
-                  <span className="block">{etiquetaDireccion(l.direccion)}</span>
+                <td className="px-3 py-3 font-mono text-caption text-muted-foreground">
+                  <span className="block whitespace-nowrap">{dia}</span>
+                  <span className="block whitespace-nowrap">{hora} · {l.duracionMin} min</span>
+                  <span className="block whitespace-nowrap">{etiquetaDireccion(l.direccion)}</span>
                 </td>
-                <td className="px-4 py-3"><span className="pill whitespace-nowrap bg-accent-soft text-accent">{etiquetaTipificacion(l.tipificacion)}</span></td>
-                <td className="px-4 py-3">
-                  <span className={`pill whitespace-nowrap ${COLOR_RESULTADO[l.resultado] ?? "bg-muted text-foreground"}`}>{etiquetaResultado(l.resultado)}</span>
-                  {pendiente && <span className="pill mt-1 block w-fit whitespace-nowrap bg-warning-soft text-warning">Rellamada {fechaLlamada(l.rellamadaEn)}</span>}
-                  {vencida && <span className="pill mt-1 block w-fit whitespace-nowrap bg-destructive text-primary-foreground">Vencida {fechaLlamada(l.rellamadaEn)}</span>}
+                <td className="min-w-0 px-3 py-3">
+                  <span className="pill inline-block max-w-full truncate align-middle bg-accent-soft text-accent" title={etiquetaTipificacion(l.tipificacion)}>{etiquetaTipificacion(l.tipificacion)}</span>
                 </td>
-                <td className="max-w-md px-4 py-3">
-                  <p className="line-clamp-2" title={l.resumen}>{l.resumen}</p>
+                <td className="min-w-0 px-3 py-3">
+                  <span className={`pill inline-block max-w-full truncate align-middle ${COLOR_RESULTADO[l.resultado] ?? "bg-muted text-foreground"}`} title={etiquetaResultado(l.resultado)}>{etiquetaResultado(l.resultado)}</span>
+                  {pendiente && <span className="pill mt-1 block w-fit max-w-full truncate bg-warning-soft text-warning" title={`Rellamada ${fechaLlamada(l.rellamadaEn)}`}>Rellamada {fechaLlamada(l.rellamadaEn)}</span>}
+                  {vencida && <span className="pill mt-1 block w-fit max-w-full truncate bg-destructive text-primary-foreground" title={`Rellamada vencida ${fechaLlamada(l.rellamadaEn)}`}>Vencida {fechaLlamada(l.rellamadaEn)}</span>}
+                </td>
+                <td className="min-w-0 px-3 py-3">
+                  <p className="line-clamp-2 break-words" title={l.resumen}>{l.resumen}</p>
                   {l.proximaAccion && <p className="mt-1 truncate text-caption text-muted-foreground" title={l.proximaAccion}>Próxima acción: {l.proximaAccion}</p>}
                 </td>
-                <td className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">{l.cliente || "—"}</td>
-                <td className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">{l.agente}</td>
-                <td className="hidden whitespace-nowrap px-4 py-3 font-mono md:table-cell">{l.duracionMin} min</td>
-                <td className="hidden px-4 py-3 xl:table-cell">
+                <td className="hidden min-w-0 px-3 py-3 lg:table-cell">
+                  <span className="block truncate" title={l.cliente || "Sin cliente indicado"}>{l.cliente || "—"}</span>
+                  <span className="block truncate font-mono text-caption text-muted-foreground" title={`Registrada por ${l.agente}`}>{l.agente}</span>
+                </td>
+                <td className="min-w-0 px-3 py-3">
                   {l.incidenciaId && l.incidenciaNumero !== null ? (
-                    <Link href={`/incidencias/${l.incidenciaId}`} className="cursor-pointer font-semibold text-primary">
+                    <Link href={`/incidencias/${l.incidenciaId}`} className="cursor-pointer whitespace-nowrap font-semibold text-primary"
+                      title={l.incidenciaTitulo ? `${numeroIncidencia(l.incidenciaNumero)} · ${l.incidenciaTitulo}` : numeroIncidencia(l.incidenciaNumero)}>
                       {numeroIncidencia(l.incidenciaNumero)}
                     </Link>
                   ) : <span className="text-muted-foreground">—</span>}
+                  {l.incidenciaTitulo && (
+                    <span className="mt-0.5 hidden truncate text-caption text-muted-foreground xl:block" title={l.incidenciaTitulo}>{l.incidenciaTitulo}</span>
+                  )}
                 </td>
               </tr>
             );
