@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { ticketInclude } from "@/lib/ticket-include";
+import { cargarDetalle } from "@/lib/ticket-detalle";
 import { rolDesdeApi } from "@/lib/roles";
 import { etiquetaEstadoEnvio, etiquetaTipoEnvio, validarNuevoEnvio } from "@/lib/resolucion";
 import { notificar } from "@/lib/notificar";
@@ -49,6 +49,6 @@ export async function POST(
   if (["ENVIADO", "ENTREGADO"].includes(v.datos.status))
     await notificar(prisma, [existe.creatorId], session.user.id!, "ENVIO",
       textoEnvio(actor, existe.number, equipo, estado), id);
-  const ticket = await prisma.ticket.findUnique({ where: { id }, include: ticketInclude });
+  const ticket = await cargarDetalle(prisma, id, rol);
   return NextResponse.json(ticket, { status: 201 });
 }
