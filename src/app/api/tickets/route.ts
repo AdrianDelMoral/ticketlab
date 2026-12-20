@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { validarNuevoTicket, validarPatchTicket } from "@/lib/api-tickets";
-import { ticketInclude } from "@/lib/ticket-include";
+import { ticketInclude, usuarioPublicoSelect } from "@/lib/ticket-include";
+import { cargarDetalle } from "@/lib/ticket-detalle";
+import { leerPaginacion, metaPaginacion } from "@/lib/paginacion";
+import { leerFiltrosIncidencias, ordenIncidencias, whereIncidencias } from "@/lib/listados";
+import { tiempoMedioResolucionMs, tiempoResolucionMs } from "@/lib/resolucion";
+import { ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
 import { esRolAsignableApi, puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { estadoDesdeApi, prioridadDesdeApi } from "@/lib/api-tickets";
 import { notificar } from "@/lib/notificar";
@@ -13,18 +18,164 @@ const sinBd = () => NextResponse.json({ error: "DATABASE_URL no configurada" }, 
 const rolDe = (session: { user?: unknown } | null) =>
   rolDesdeApi((session?.user as { role?: string } | undefined)?.role);
 
-export async function GET() {
+// Listado escalable: paginación, búsqueda, filtros y ordenación en
+// servidor; métricas globales con agregados (no de la página visible)
+// y filas mínimas (sin comentarios ni histórico: eso vive en el
+// detalle). Sesión requerida; el cliente solo ve las suyas.
+export async function GET(req: Request) {
   if (!hasDatabase) return NextResponse.json({ source: "local", tickets: [] });
   const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+  const rol = rolDe(session);
+  const params = new URL(req.url).searchParams;
+  const { page, pageSize } = leerPaginacion(params);
+  const filtros = leerFiltrosIncidencias(params);
   const prisma = await getPrisma();
-  const tickets = await prisma.ticket.findMany({
-    ...(session?.user && rolDe(session) === "cliente"
-      ? { where: { creatorId: session.user.id! } }
-      : {}),
-    include: ticketInclude,
-    orderBy: { createdAt: "desc" },
+  const ahora = new Date();
+  const limiteSla = new Date(ahora.getTime() - 48 * 3600000);
+  const base: Record<string, unknown> =
+    rol === "cliente" ? { creatorId: session.user.id! } : {};
+  const where = whereIncidencias(base, filtros, ahora);
+
+  const total = await prisma.ticket.count({ where });
+  const pagination = metaPaginacion(page, pageSize, total);
+
+  const [tickets, categorias, totalGlobal, abiertas, enCurso, resueltas, altas, fueraSla, resueltasDetalle] =
+    await Promise.all([
+      prisma.ticket.findMany({
+        where,
+        select: {
+          id: true, number: true, title: true, status: true, priority: true,
+          creatorId: true, assigneeId: true, createdAt: true, resolvedAt: true,
+          reopenCount: true,
+          creator: usuarioPublicoSelect,
+          assignee: usuarioPublicoSelect,
+          category: { select: { id: true, name: true } },
+          shipments: {
+            where: { status: { in: ["PREPARANDO", "ENVIADO", "EN_REPARTO"] } },
+            select: {
+              id: true, type: true, status: true, tracking: true, note: true,
+              createdAt: true, shippedAt: true, deliveredAt: true, authorId: true,
+              author: usuarioPublicoSelect,
+            },
+            orderBy: { createdAt: "asc" },
+            take: 5,
+          },
+          _count: { select: { comments: true, activities: true } },
+        },
+        orderBy: ordenIncidencias(filtros.orden),
+        skip: (pagination.page - 1) * pageSize,
+        take: pageSize,
+      }),
+      prisma.category.findMany({
+        select: { id: true, name: true }, orderBy: { name: "asc" }, take: 100,
+      }),
+      prisma.ticket.count({ where: base }),
+      prisma.ticket.count({ where: { ...base, status: "ABIERTA" } }),
+      prisma.ticket.count({ where: { ...base, status: "EN_CURSO" } }),
+      prisma.ticket.count({ where: { ...base, status: "RESUELTA" } }),
+      prisma.ticket.count({
+        where: { ...base, priority: "ALTA", status: { not: "RESUELTA" } },
+      }),
+      prisma.ticket.count({
+        where: { ...base, status: { not: "RESUELTA" }, createdAt: { lt: limiteSla } },
+      }),
+      // Solo resueltas y campos mínimos para el tiempo medio exacto
+      // (con reaperturas) y las estadísticas por agente del dashboard.
+      prisma.ticket.findMany({
+        where: { ...base, status: "RESUELTA" },
+        select: {
+          id: true, number: true, title: true, status: true, priority: true,
+          creatorId: true, assigneeId: true, createdAt: true, resolvedAt: true,
+          reopenCount: true,
+          creator: usuarioPublicoSelect, assignee: usuarioPublicoSelect,
+          category: { select: { id: true, name: true } },
+          activities: {
+            where: { type: { in: ["ESTADO", "REAPERTURA"] } },
+            select: {
+              id: true, type: true, description: true, createdAt: true, authorId: true,
+              author: usuarioPublicoSelect,
+            },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      }),
+    ]);
+
+  const metricas = {
+    total: totalGlobal, abiertas, enCurso, resueltas, altas, fueraSla,
+  };
+  const resueltasModelo = (JSON.parse(JSON.stringify(resueltasDetalle)) as TicketApi[])
+    .map(ticketDesdeApi);
+  const tiempoMedioMs = tiempoMedioResolucionMs(resueltasModelo);
+
+  // Estadísticas por agente solo para coordinador/admin, agregadas en
+  // servidor con groupBy; el dashboard muestra las primeras y enlaza
+  // al panel de coordinación para el resto.
+  let agentes: unknown[] = [];
+  if (rol === "coordinador" || rol === "admin") {
+    const [personas, porAsignado, fueraSlaPorAsignado] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: { in: ["AGENTE", "TECNICO", "COORDINADOR", "ADMIN"] } },
+        select: { id: true, name: true, username: true, role: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.ticket.groupBy({
+        by: ["assigneeId", "status"],
+        where: { assigneeId: { not: null } },
+        _count: { _all: true },
+        _sum: { reopenCount: true },
+      }),
+      prisma.ticket.groupBy({
+        by: ["assigneeId"],
+        where: {
+          assigneeId: { not: null }, status: { not: "RESUELTA" },
+          createdAt: { lt: limiteSla },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+    const tiemposPorAgente = new Map<string, number[]>();
+    for (const t of resueltasModelo) {
+      if (!t.asignadoId) continue;
+      const ms = tiempoResolucionMs(t);
+      if (ms !== null) tiemposPorAgente.set(t.asignadoId, [...(tiemposPorAgente.get(t.asignadoId) ?? []), ms]);
+    }
+    agentes = personas.map((persona: { id: string; name: string; username: string | null; role: string }) => {
+      const filas = porAsignado.filter(
+        (f: { assigneeId: string | null }) => f.assigneeId === persona.id,
+      );
+      const sumaEstado = (estado: string) =>
+        filas.filter((f: { status: string }) => f.status === estado)
+          .reduce((s: number, f: { _count: { _all: number } }) => s + f._count._all, 0);
+      const tiempos = tiemposPorAgente.get(persona.id) ?? [];
+      return {
+        id: persona.id, nombre: persona.name, usuario: persona.username,
+        rol: rolDesdeApi(persona.role),
+        asignadas: filas.reduce((s: number, f: { _count: { _all: number } }) => s + f._count._all, 0),
+        resueltas: sumaEstado("RESUELTA"),
+        fueraSla: fueraSlaPorAsignado.find(
+          (f: { assigneeId: string | null }) => f.assigneeId === persona.id,
+        )?._count._all ?? 0,
+        reaperturas: filas.reduce(
+          (s: number, f: { _sum: { reopenCount: number | null } }) => s + (f._sum.reopenCount ?? 0), 0,
+        ),
+        tiempoMedioMs: tiempos.length
+          ? tiempos.reduce((a: number, b: number) => a + b, 0) / tiempos.length
+          : null,
+      };
+    }).sort((a: { asignadas: number; nombre: string }, b: { asignadas: number; nombre: string }) =>
+      b.asignadas - a.asignadas || a.nombre.localeCompare(b.nombre));
+  }
+
+  return NextResponse.json({
+    source: "postgresql",
+    tickets,
+    pagination,
+    metricas,
+    resumen: { tiempoMedioMs, agentes },
+    categorias: categorias.map((c: { id: string; name: string }) => c.name),
   });
-  return NextResponse.json({ source: "postgresql", tickets });
 }
 
 export async function POST(req: Request) {
@@ -90,15 +241,15 @@ export async function PATCH(req: Request) {
     actividades.push(cambios.assigneeId
       ? { type: "ASIGNACION", description: `${actor} asignó la incidencia a ${nombreAsignado ?? "otra persona"}`, authorId: session.user.id! }
       : { type: "ASIGNACION", description: `${actor} dejó la incidencia sin asignar`, authorId: session.user.id! });
-  const ticket = await prisma.ticket.update({
+  await prisma.ticket.update({
     where: { id },
     data: {
       ...cambios,
       ...(cambios.status === "RESUELTA" && existe.status !== "RESUELTA" ? { resolvedAt: new Date() } : {}),
       ...(actividades.length ? { activities: { create: actividades } } : {}),
     },
-    include: ticketInclude,
   });
+  const ticket = await cargarDetalle(prisma, id, rol);
   if (cambios.assigneeId && cambios.assigneeId !== existe.assigneeId)
     await notificar(prisma, [cambios.assigneeId], session.user.id!, "ASIGNACION",
       textoAsignacion(actor, existe.number, existe.title), id);
