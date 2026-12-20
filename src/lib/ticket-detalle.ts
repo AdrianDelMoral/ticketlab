@@ -55,7 +55,17 @@ export async function cargarDetalle(
         orderBy: { createdAt: "asc" },
         take: 100,
       },
-      _count: { select: { comments: true, activities: true } },
+      // El total también va filtrado por rol: si contara la llamada
+      // interna, el cliente vería «1 de 2 eventos» y un botón de
+      // «Mostrar más» que no despliega nada.
+      _count: {
+        select: {
+          comments: true,
+          activities: rol === "cliente"
+            ? { where: { type: { not: "LLAMADA" } } }
+            : true,
+        },
+      },
     },
   });
   if (!ticket) return null;

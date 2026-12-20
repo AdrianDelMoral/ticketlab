@@ -68,10 +68,12 @@ export function paginar<T>(items: T[], page: number, pageSize: number): { items:
   return { items: items.slice(inicio, inicio + pageSize), pagination };
 }
 
-export const textoMostrando = (p: Paginacion, sustantivo = "resultados") =>
+// El sustantivo se pasa en singular («agente», «avería»): el total
+// manda en la concordancia, «de 1 agente» frente a «de 3 agentes».
+export const textoMostrando = (p: Paginacion, sustantivo = "resultado", sustantivoPlural?: string) =>
   p.total === 0
-    ? `Sin ${sustantivo}`
-    : `Mostrando ${p.desde}–${p.hasta} de ${p.total} ${sustantivo}`;
+    ? `Sin ${sustantivoPlural ?? `${sustantivo}s`}`
+    : `Mostrando ${p.desde}–${p.hasta} de ${plural(p.total, sustantivo, sustantivoPlural)}`;
 
 // Concordancia en español para conteos: «1 llamada resuelta»,
 // «0 llamadas resueltas», «2 agentes». Evita el «1 llamadas» que se
