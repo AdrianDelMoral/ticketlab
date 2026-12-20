@@ -11,7 +11,7 @@ export async function POST(req:Request){
   if(!hasDatabase) return NextResponse.json({error:"DATABASE_URL no configurada"},{status:503});
   const b=await req.json(); if(!b.title||String(b.title).length>120||String(b.description??"").length>2000) return NextResponse.json({error:"Datos no válidos"},{status:400});
   const prisma=await getPrisma(); const category=await prisma.category.upsert({where:{name:b.category},update:{},create:{name:b.category}});
-  const ticket=await prisma.ticket.create({data:{title:b.title,description:b.description,priority:b.priority,creatorId:session.user.id,categoryId:category.id},include:{creator:true,category:true,comments:true}});
+  const ticket=await prisma.ticket.create({data:{title:b.title,description:b.description,priority:b.priority,creatorId:session.user.id!,categoryId:category.id},include:{creator:true,category:true,comments:true}});
   return NextResponse.json(ticket,{status:201});
 }
 export async function PATCH(req:Request){
