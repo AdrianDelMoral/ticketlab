@@ -65,6 +65,9 @@ export async function PATCH(req: Request) {
   const prisma = await getPrisma();
   const existe = await prisma.ticket.findUnique({ where: { id: v.datos.id }, select: { id: true, number: true, title: true, creatorId: true, status: true, priority: true, assigneeId: true, assignee: { select: { name: true } } } });
   if (!existe) return NextResponse.json({ error: "Incidencia no encontrada." }, { status: 404 });
+  // Salir de Resuelta exige reapertura con motivo (endpoint /reopen).
+  if (existe.status === "RESUELTA" && v.datos.status && v.datos.status !== "RESUELTA")
+    return NextResponse.json({ error: "Para volver a abrir una incidencia resuelta usa «Reabrir» indicando el motivo." }, { status: 400 });
   if (v.datos.assigneeId !== undefined && !puedeReasignar(rol) &&
       (v.datos.assigneeId !== session.user.id || v.datos.status === undefined))
     return NextResponse.json({ error: "Solo coordinador o admin pueden reasignar; un agente solo puede autoasignarse al cambiar el estado." }, { status: 403 });
@@ -89,7 +92,11 @@ export async function PATCH(req: Request) {
       : { type: "ASIGNACION", description: `${actor} dejó la incidencia sin asignar`, authorId: session.user.id! });
   const ticket = await prisma.ticket.update({
     where: { id },
-    data: { ...cambios, ...(actividades.length ? { activities: { create: actividades } } : {}) },
+    data: {
+      ...cambios,
+      ...(cambios.status === "RESUELTA" && existe.status !== "RESUELTA" ? { resolvedAt: new Date() } : {}),
+      ...(actividades.length ? { activities: { create: actividades } } : {}),
+    },
     include: ticketInclude,
   });
   if (cambios.assigneeId && cambios.assigneeId !== existe.assigneeId)
