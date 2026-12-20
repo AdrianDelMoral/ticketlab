@@ -8,6 +8,5 @@ export interface Ticket { id: number; titulo: string; descripcion: string; clien
 export const usuariosDemo: User[] = [
   { id: "u1", nombre: "Adrián", email: "tecnico@ticketlab.demo", rol: "tecnico" },
   { id: "u2", nombre: "Laura", email: "cliente@ticketlab.demo", rol: "cliente" },
-  { id: "u3", nombre: "Admin", email: "admin@ticketlab.demo", rol: "admin" },
 ];
 export const categorias: Category[] = ["Acceso","Hardware","Aplicación","Cuenta","Red"].map((nombre,i)=>({id:String(i+1),nombre}));
