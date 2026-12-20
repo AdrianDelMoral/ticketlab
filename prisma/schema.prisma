@@ -41,6 +41,7 @@ model User {
   notifications   Notification[]
   replyTemplates  ReplyTemplate[]
   shipments       Shipment[]
+  callLogs        CallLog[]
 }
 
 model Category {
@@ -66,6 +67,7 @@ model Ticket {
   activities  Activity[]
   notifications Notification[]
   shipments   Shipment[]
+  callLogs    CallLog[]
   resolvedAt  DateTime?
   reopenCount Int       @default(0)
   createdAt   DateTime  @default(now())
@@ -155,5 +157,56 @@ model Shipment {
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
 
+  @@index([ticketId])
+}
+
+enum CallDirection {
+  ENTRANTE
+  SALIENTE
+}
+
+enum CallCategory {
+  SIN_CONEXION
+  VELOCIDAD_LENTA
+  WIFI
+  TV_DECODIFICADOR
+  MOVIL_SIM
+  ENVIO_EQUIPO
+  ESTADO_INCIDENCIA
+  CONSULTA_GENERAL
+}
+
+enum CallOutcome {
+  RESUELTA_EN_LLAMADA
+  INCIDENCIA_CREADA
+  ESCALADA_N2
+  RELLAMADA_PROGRAMADA
+  CLIENTE_NO_CONTESTA
+  DERIVADA_OTRO_EQUIPO
+}
+
+// Registro de llamada de soporte N1 con su tipificación (motivo) y
+// resultado. Lo crea personal de soporte; el cliente no accede. La
+// incidencia vinculada es opcional y, si se borra, el registro se
+// conserva sin vínculo (SetNull). Todo demo/genérico.
+model CallLog {
+  id          String        @id @default(cuid())
+  direction   CallDirection @default(ENTRANTE)
+  category    CallCategory
+  outcome     CallOutcome
+  customer    String?
+  summary     String
+  nextAction  String?
+  durationMin Int
+  callbackAt  DateTime?
+  agentId     String
+  agent       User          @relation(fields: [agentId], references: [id])
+  ticketId    String?
+  ticket      Ticket?       @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([createdAt])
+  @@index([agentId])
   @@index([ticketId])
 }

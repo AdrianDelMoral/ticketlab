@@ -318,4 +318,90 @@ for (const [id, userId, type, text, ticketId, horas] of notificacionesDemo) {
   });
 }
 
+
+// Seis registros de llamada de ejemplo con tipificación y resultado
+// variados: resuelta en llamada, incidencia creada (vinculada a la
+// incidencia sin conexión), rellamada futura, escalada a N2, cliente
+// no contesta (vinculada al envío del mando) y derivada a otro equipo.
+// Solo se crean si faltan; las fechas son relativas a la primera
+// siembra y la rellamada queda en el futuro en ese momento.
+const dentroDeHoras = (h) => new Date(Date.now() + h * 60 * 60 * 1000);
+const llamadasDemo = [
+  {
+    id: "seed-call-1", direction: "ENTRANTE", category: "WIFI",
+    outcome: "RESUELTA_EN_LLAMADA", customer: "Cliente demo A",
+    summary: "El Wi-Fi se cortaba en la habitación del fondo; se cambió el canal del router y la cobertura quedó estable durante la llamada.",
+    nextAction: "Ninguna; si vuelve a cortarse, revisar la ubicación del router.",
+    durationMin: 9, agentId: "u-tecnico", ticketId: null, haceHoras: 5,
+  },
+  {
+    id: "seed-call-2", direction: "ENTRANTE", category: "SIN_CONEXION",
+    outcome: "INCIDENCIA_CREADA", customer: "Laura G. (demo)",
+    summary: "Sin conexión en el despacho con la luz roja en el router; se comprobó el cableado y se creó la incidencia para revisión.",
+    nextAction: "Asignar la incidencia y revisar la línea del despacho.",
+    durationMin: 12, agentId: "u-tecnico", ticketId: "seed-ticket-5", haceHoras: 2,
+    actividad: "Sara registró una llamada (Sin conexión) · Incidencia creada",
+  },
+  {
+    id: "seed-call-3", direction: "SALIENTE", category: "ESTADO_INCIDENCIA",
+    outcome: "RELLAMADA_PROGRAMADA", customer: "Cliente demo B",
+    summary: "Se llamó para contar el estado de la impresora; el cliente pidió que le llamemos mañana para confirmar que imprime.",
+    nextAction: "Llamar para confirmar que la impresora ya imprime.",
+    durationMin: 6, agentId: "u-coordinador", ticketId: "seed-ticket-2", haceHoras: 1,
+    rellamadaDentroDeHoras: 26,
+    actividad: "Marta registró una llamada (Estado de incidencia) · Rellamada programada",
+  },
+  {
+    id: "seed-call-4", direction: "ENTRANTE", category: "TV_DECODIFICADOR",
+    outcome: "ESCALADA_N2", customer: "Cliente demo C",
+    summary: "El decodificador se reinicia solo cada pocos minutos; se probó otro enchufe y restablecer de fábrica sin resultado.",
+    nextAction: "N2 revisa la señal y el equipo; avisar al cliente con la resolución.",
+    durationMin: 18, agentId: "u-tecnico", ticketId: null, haceHoras: 26,
+  },
+  {
+    id: "seed-call-5", direction: "SALIENTE", category: "ENVIO_EQUIPO",
+    outcome: "CLIENTE_NO_CONTESTA", customer: "Cliente demo D",
+    summary: "Llamada para avisar de que el mando de sustitución va en reparto; no contestó tras dos tonos largos.",
+    nextAction: "Reintentar la llamada en horario de tarde.",
+    durationMin: 2, agentId: "u-coordinador", ticketId: "seed-ticket-8", haceHoras: 4,
+    actividad: "Marta registró una llamada (Envío de equipo) · Cliente no contesta",
+  },
+  {
+    id: "seed-call-6", direction: "ENTRANTE", category: "MOVIL_SIM",
+    outcome: "DERIVADA_OTRO_EQUIPO", customer: "Cliente demo E",
+    summary: "La SIM nueva no se activa; se comprobó el PIN y se derivó al equipo de móvil para revisar la activación.",
+    nextAction: "El equipo de móvil confirma la activación de la SIM.",
+    durationMin: 7, agentId: "u-tecnico", ticketId: null, haceHoras: 49,
+  },
+];
+for (const llamada of llamadasDemo) {
+  await crearSiFalta(prisma.callLog, {
+    id: llamada.id,
+    direction: llamada.direction,
+    category: llamada.category,
+    outcome: llamada.outcome,
+    customer: llamada.customer,
+    summary: llamada.summary,
+    nextAction: llamada.nextAction,
+    durationMin: llamada.durationMin,
+    agentId: usuarioId[llamada.agentId],
+    ticketId: llamada.ticketId,
+    ...(llamada.rellamadaDentroDeHoras
+      ? { callbackAt: dentroDeHoras(llamada.rellamadaDentroDeHoras) }
+      : {}),
+    createdAt: haceHoras(llamada.haceHoras),
+    updatedAt: haceHoras(llamada.haceHoras),
+  });
+  if (llamada.ticketId && llamada.actividad) {
+    await crearSiFalta(prisma.activity, {
+      id: `seed-activity-${llamada.id}`,
+      ticketId: llamada.ticketId,
+      authorId: usuarioId[llamada.agentId],
+      type: "LLAMADA",
+      description: llamada.actividad,
+      createdAt: haceHoras(llamada.haceHoras),
+    });
+  }
+}
+
 await prisma.$disconnect();
