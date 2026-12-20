@@ -147,18 +147,65 @@ export function CoordinacionSkeleton() {
   );
 }
 
-export function SesionSkeleton({ ancho = "max-w-5xl" }: { ancho?: string }) {
+// Misma forma que la pantalla de acceso real: hero izquierdo con titular
+// y formulario derecho con usuario, contraseña, Entrar, GitHub y tarjetas
+// demo. Es el skeleton de la raíz: al recargar sin sesión nunca debe verse
+// el del dashboard logado.
+export function AccesoSkeleton() {
   return (
-    <main aria-busy="true" aria-label="Cargando sesión" className={`mx-auto ${ancho} px-5 py-10`}>
-      <p role="status" className="flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
-        <Spinner etiqueta="Cargando sesión" /> Cargando sesión…
-      </p>
-      <div aria-hidden="true" className="mt-8 grid gap-4">
-        <Skeleton className="h-10 w-72 max-w-full" />
-        <section className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          {[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="min-h-32 w-full" />)}
+    <main aria-busy="true" aria-label="Cargando pantalla de acceso" className="relative min-h-screen overflow-hidden px-5 py-10 lg:px-16">
+      <div aria-hidden="true" className="hero-noise pointer-events-none absolute inset-0 opacity-60" />
+      <div aria-hidden="true" className="pointer-events-none absolute -right-10 top-6 select-none font-display text-[22rem] leading-none text-primary/15">T</div>
+      <p role="status" className="sr-only">Cargando pantalla de acceso…</p>
+      <div aria-hidden="true" className="relative grid gap-10 lg:grid-cols-12">
+        <section className="lg:col-span-5 lg:col-start-2 lg:pt-24">
+          <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
+          <Skeleton className="mt-6 h-20 w-4/5 lg:h-28" />
+          <div className="mt-8 grid max-w-md gap-2">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-4 w-3/5" />
+          </div>
+          <Skeleton className="mt-10 h-4 w-72 max-w-full" />
         </section>
-        <Skeleton className="h-40 w-full" />
+        <section className="lg:col-span-5 lg:col-start-8 lg:translate-y-16">
+          <div className="card grid gap-4 border p-6">
+            <div>
+              <p className="label font-mono uppercase">01 Usuario</p>
+              <Skeleton className="h-11 w-full" />
+            </div>
+            <div>
+              <p className="label font-mono uppercase">02 Contraseña</p>
+              <Skeleton className="h-11 w-full" />
+            </div>
+            <Skeleton className="h-11 w-full" />
+          </div>
+          <Skeleton className="mt-4 h-11 w-full" />
+          <div className="mt-4 grid gap-2">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card border p-4">
+                <Skeleton className="h-5 w-32" />
+                <Skeleton className="mt-2 h-3 w-44" />
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+// Forma del aviso «Inicia sesión» de detalle y coordinación cuando no hay
+// sesión: etiqueta, titular, texto y botón, sin fingir la plantilla logada.
+export function SesionRequeridaSkeleton({ ancho = "max-w-3xl" }: { ancho?: string }) {
+  return (
+    <main aria-busy="true" aria-label="Cargando sesión" className={`mx-auto ${ancho} px-5 py-16`}>
+      <p role="status" className="sr-only">Cargando sesión…</p>
+      <div aria-hidden="true">
+        <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
+        <Skeleton className="mt-4 h-14 w-80 max-w-full" />
+        <Skeleton className="mt-4 h-4 w-64 max-w-full" />
+        <Skeleton className="mt-6 h-11 w-48" />
       </div>
     </main>
   );
