@@ -210,3 +210,46 @@ export function SesionRequeridaSkeleton({ ancho = "max-w-3xl" }: { ancho?: strin
     </main>
   );
 }
+
+// Misma forma que /llamadas: 4 métricas, formulario de registro,
+// desglose por tipificación y tarjetas de llamada, para que el
+// layout no salte cuando llegan los datos de PostgreSQL.
+export function LlamadasSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Cargando registro de llamadas desde PostgreSQL">
+      <p role="status" className="mt-6 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+        <Spinner etiqueta="Cargando llamadas" /> Cargando llamadas desde PostgreSQL…
+      </p>
+      <section aria-hidden="true" className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {["Total registradas", "Resueltas en llamada", "Rellamadas pendientes", "Duración media"].map((k) => (
+          <div key={k} className="card flex min-h-32 flex-col justify-between p-4">
+            <p className="whitespace-nowrap font-mono text-xs uppercase tracking-wide text-muted-foreground lg:text-[11px] xl:text-xs">{k}</p>
+            <Skeleton className="mt-1 h-10 w-14" />
+          </div>
+        ))}
+      </section>
+      <section aria-hidden="true" className="card mt-6 grid gap-4 p-5 sm:grid-cols-2">
+        <p className="font-mono text-caption uppercase tracking-widest text-primary sm:col-span-2">Registrar llamada</p>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i}><Skeleton className="h-3 w-28" /><Skeleton className="mt-2 h-11 w-full" /></div>
+        ))}
+        <div className="sm:col-span-2"><Skeleton className="h-3 w-40" /><Skeleton className="mt-2 h-24 w-full" /></div>
+        <Skeleton className="h-11 w-full sm:col-span-2" />
+      </section>
+      <section aria-hidden="true" className="card mt-6 grid gap-3 p-5">
+        <p className="font-mono text-caption uppercase tracking-widest text-primary">Desglose por tipificación</p>
+        <Lineas anchos={["w-full", "w-5/6", "w-2/3", "w-1/2"]} />
+      </section>
+      {[0, 1].map((i) => (
+        <section key={i} aria-hidden="true" className="card mt-4 grid gap-3 p-5">
+          <div className="flex flex-wrap gap-2">
+            <Skeleton className="h-7 w-28 rounded-full" />
+            <Skeleton className="h-7 w-36 rounded-full" />
+            <Skeleton className="h-7 w-20 rounded-full" />
+          </div>
+          <Lineas anchos={["w-full", "w-3/4"]} />
+        </section>
+      ))}
+    </div>
+  );
+}
