@@ -23,10 +23,10 @@ function Lineas({ anchos }: { anchos: string[] }) {
   );
 }
 
-// Misma forma que el dashboard real: 6 métricas en una línea, bloque de
-// notificaciones, estadísticas y tarjetas de incidencia, para que el
-// layout no salte cuando llegan los datos de PostgreSQL.
-export function DashboardSkeleton() {
+// Misma forma que el dashboard real: 6 métricas, notificaciones,
+// estadísticas y el listado limpio de averías (tabla compacta por
+// defecto o tarjetas), sin historial ni comentarios de entrada.
+export function DashboardSkeleton({ vista = "tabla" }: { vista?: "tabla" | "tarjetas" }) {
   return (
     <div aria-busy="true" aria-label="Cargando incidencias desde PostgreSQL">
       <p role="status" className="mt-6 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
@@ -44,27 +44,42 @@ export function DashboardSkeleton() {
         <p className="font-mono text-caption uppercase tracking-widest text-primary">Notificaciones</p>
         <Lineas anchos={["w-3/4", "w-1/2", "w-2/3"]} />
       </section>
-      <section aria-hidden="true" className="card mt-6 grid gap-3 p-5">
-        <p className="font-mono text-caption uppercase tracking-widest text-primary">Estadísticas por agente</p>
-        <Lineas anchos={["w-full", "w-5/6", "w-4/6"]} />
+      <section aria-hidden="true" className="mt-6 grid gap-3 rounded-card p-3 ring-1 ring-border">
+        <Skeleton className="h-11 w-full" />
+        <div className="flex flex-wrap gap-2">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-9 w-24 rounded-full" />)}
+        </div>
       </section>
-      <section aria-hidden="true" className="card mt-6 overflow-hidden">
-        {[0, 1, 2].map((i) => (
-          <article key={i} className="flex flex-wrap items-center gap-3 border-b border-border p-5 last:border-0">
-            <Skeleton className="h-4 w-10" />
-            <div className="min-w-52 flex-1">
-              <Skeleton className="h-5 w-2/3" />
-              <Skeleton className="mt-2 h-3 w-1/2" />
+      {vista === "tabla" ? (
+        <section aria-hidden="true" className="card mt-4 overflow-hidden">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-0">
+              <Skeleton className="h-4 w-10 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="mt-2 h-3 w-1/3" />
+              </div>
+              <Skeleton className="hidden h-7 w-20 shrink-0 rounded-full sm:block" />
+              <Skeleton className="h-9 w-16 shrink-0" />
             </div>
-            <Skeleton className="h-7 w-20 rounded-full" />
-            <Skeleton className="h-7 w-16 rounded-full" />
-            <div className="grid w-full gap-2 border-t border-border pt-3">
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-11 w-full" />
-            </div>
-          </article>
-        ))}
-      </section>
+          ))}
+        </section>
+      ) : (
+        <section aria-hidden="true" className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <article key={i} className="card grid gap-3 p-5">
+              <Skeleton className="h-4 w-12" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-3 w-2/3" />
+              <div className="flex gap-2">
+                <Skeleton className="h-7 w-20 rounded-full" />
+                <Skeleton className="h-7 w-16 rounded-full" />
+              </div>
+              <Skeleton className="h-9 w-20" />
+            </article>
+          ))}
+        </section>
+      )}
     </div>
   );
 }
@@ -113,7 +128,7 @@ export function DetalleSkeleton() {
 
 // Misma forma que el panel de coordinación: totales del equipo y
 // tarjetas por agente, para que no salte al llegar PostgreSQL.
-export function CoordinacionSkeleton() {
+export function CoordinacionSkeleton({ vista = "tabla" }: { vista?: "tabla" | "tarjetas" }) {
   return (
     <div aria-busy="true" aria-label="Cargando panel de coordinación desde PostgreSQL">
       <p role="status" className="mt-6 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
@@ -127,22 +142,33 @@ export function CoordinacionSkeleton() {
           </div>
         ))}
       </section>
-      <section aria-hidden="true" className="mt-6 grid gap-4 lg:grid-cols-2">
-        {[0, 1, 2, 3].map((i) => (
-          <article key={i} className="card grid gap-3 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Skeleton className="h-6 w-40" />
-              <Skeleton className="h-7 w-24 rounded-full" />
+      {vista === "tabla" ? (
+        <section aria-hidden="true" className="card mt-6 overflow-hidden">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-0">
+              <Skeleton className="h-4 w-8 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <Skeleton className="h-4 w-1/3" />
+                <Skeleton className="mt-2 h-3 w-1/4" />
+              </div>
+              <Skeleton className="hidden h-4 w-12 shrink-0 sm:block" />
+              <Skeleton className="h-9 w-16 shrink-0" />
             </div>
-            <Lineas anchos={["w-full", "w-5/6", "w-2/3"]} />
-            <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
-              {[0, 1, 2].map((j) => (
-                <div key={j}><Skeleton className="h-3 w-16" /><Skeleton className="mt-2 h-6 w-12" /></div>
-              ))}
-            </div>
-          </article>
-        ))}
-      </section>
+          ))}
+        </section>
+      ) : (
+        <section aria-hidden="true" className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <article key={i} className="card grid gap-3 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Skeleton className="h-6 w-40" />
+                <Skeleton className="h-7 w-24 rounded-full" />
+              </div>
+              <Lineas anchos={["w-full", "w-5/6", "w-2/3"]} />
+            </article>
+          ))}
+        </section>
+      )}
     </div>
   );
 }
@@ -214,7 +240,7 @@ export function SesionRequeridaSkeleton({ ancho = "max-w-3xl" }: { ancho?: strin
 // Misma forma que /llamadas: 4 métricas, formulario de registro,
 // desglose por tipificación y tarjetas de llamada, para que el
 // layout no salte cuando llegan los datos de PostgreSQL.
-export function LlamadasSkeleton() {
+export function LlamadasSkeleton({ vista = "tabla" }: { vista?: "tabla" | "tarjetas" }) {
   return (
     <div aria-busy="true" aria-label="Cargando registro de llamadas desde PostgreSQL">
       <p role="status" className="mt-6 flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">

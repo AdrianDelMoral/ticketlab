@@ -1,0 +1,447 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import type { RegistroLlamada, Ticket, User } from "@/lib/model";
+import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
+import { puedeBorrar, puedeCambiarEstado, puedeReasignar } from "@/lib/roles";
+import { infoSla } from "@/lib/ticket-utils";
+import { eventosVisibles } from "@/lib/ticket-detalle";
+import { numeroIncidencia, plural } from "@/lib/paginacion";
+import PlantillasRespuesta from "@/components/PlantillasRespuesta";
+import { Skeleton, Spinner } from "@/components/Cargando";
+import { SelectorAsignable } from "@/components/ListadosUI";
+import { ListaLlamadas } from "@/components/LlamadasUI";
+import { llamadaDesdeApi, type LlamadaApi } from "@/lib/llamadas";
+import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
+import {
+  ESTADOS_ENVIO, MOTIVOS_REAPERTURA, etiquetaEstadoEnvio, etiquetaTipoEnvio,
+  formatearDuracion, tiempoResolucionMs,
+} from "@/lib/resolucion";
+
+// Popup «Ver» de una avería: el listado es un resumen limpio para
+// volumen (sin historial ni comentarios de entrada) y toda la
+// información se carga bajo demanda al abrir, desde el endpoint de
+// detalle. La página /incidencias/[id] se mantiene para enlaces
+// directos («Abrir página completa»).
+
+const fecha = (iso?: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("es-ES", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit",
+      })
+    : "—";
+
+export default function DetalleIncidenciaModal({
+  resumen, user, onCerrar, onCambio,
+}: {
+  /** Resumen de la fila/tarjeta; el detalle completo se pide al abrir. */
+  resumen: Ticket;
+  user: User;
+  onCerrar: () => void;
+  onCambio: () => void;
+}) {
+  const [ticket, setTicket] = useState<Ticket | null>(resumen.apiId ? null : resumen);
+  const [llamadas, setLlamadas] = useState<RegistroLlamada[] | null>(null);
+  const [llamadasTotal, setLlamadasTotal] = useState(0);
+  const [llamadasPagina, setLlamadasPagina] = useState(1);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [guardando, setGuardando] = useState("");
+  const [comentario, setComentario] = useState("");
+  const [filtroHistorico, setFiltroHistorico] = useState("TODOS");
+  const [limiteComentarios, setLimiteComentarios] = useState(50);
+  const [limiteHistorico, setLimiteHistorico] = useState(50);
+  const [motivoReapertura, setMotivoReapertura] = useState("SIGUE_FALLANDO");
+  const [detalleReapertura, setDetalleReapertura] = useState("");
+  const cerrarRef = useRef<HTMLButtonElement>(null);
+  const focoPrevio = useRef<Element | null>(null);
+
+  const cargar = useCallback(async (limC: number, limH: number) => {
+    if (!resumen.apiId) return;
+    const r = await fetch(
+      `/api/tickets/${resumen.apiId}?comentarios=${limC}&historico=${limH}`,
+    );
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "No se pudo cargar la avería.");
+    setTicket(ticketDesdeApi(d as TicketApi));
+  }, [resumen.apiId]);
+
+  useEffect(() => {
+    focoPrevio.current = document.activeElement;
+    cerrarRef.current?.focus();
+    const overflowPrevio = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const alPulsar = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    document.addEventListener("keydown", alPulsar);
+    return () => {
+      document.body.style.overflow = overflowPrevio;
+      document.removeEventListener("keydown", alPulsar);
+      (focoPrevio.current as HTMLElement | null)?.focus?.();
+    };
+  }, [onCerrar]);
+
+  useEffect(() => {
+    let vivo = true;
+    cargar(50, 50).catch((e) => {
+      if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar la avería.");
+    });
+    if (resumen.apiId && user.rol !== "cliente") {
+      fetch(`/api/calls?ticketId=${encodeURIComponent(resumen.apiId)}&page=1&pageSize=10`)
+        .then(async (r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!vivo || !d) return;
+          setLlamadas((d.calls as LlamadaApi[]).map(llamadaDesdeApi));
+          setLlamadasTotal(d.pagination?.total ?? (d.calls as unknown[]).length);
+        })
+        .catch(() => {});
+    }
+    return () => { vivo = false; };
+  }, [cargar, resumen.apiId, user.rol]);
+
+  async function accion(nombre: string, fn: () => Promise<void>) {
+    if (guardando) return;
+    setGuardando(nombre);
+    setError("");
+    try { await fn(); } catch (e) {
+      setError(e instanceof Error ? e.message : "Algo falló al guardar.");
+    } finally { setGuardando(""); }
+  }
+
+  async function llamarApi(url: string, method: string, body: unknown): Promise<TicketApi | null> {
+    const r = await fetch(url, {
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "La API devolvió un error.");
+    return method === "DELETE" ? null : (d as TicketApi);
+  }
+
+  const t = ticket ?? resumen;
+  const sla = ticket ? infoSla(ticket) : infoSla(resumen);
+  const eventos = ticket
+    ? eventosVisibles(filtrarHistorico(historicoCompleto(ticket), filtroHistorico), user.rol)
+    : [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6"
+      role="presentation">
+      <button type="button" aria-label="Cerrar detalle de la avería" onClick={onCerrar}
+        className="absolute inset-0 cursor-pointer bg-background/80 backdrop-blur-sm" />
+      <section role="dialog" aria-modal="true"
+        aria-labelledby="modal-averia-titulo"
+        className="card relative flex max-h-[96dvh] w-full max-w-3xl flex-col overflow-hidden sm:max-h-[92dvh]">
+        <header className="flex items-start gap-3 border-b border-border p-5">
+          <div className="min-w-0 flex-1">
+            <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">
+              Avería {numeroIncidencia(resumen.id)} · {resumen.categoria}
+            </p>
+            <h2 id="modal-averia-titulo" className="mt-1 font-display text-3xl leading-tight">
+              {resumen.titulo}
+            </h2>
+          </div>
+          <button ref={cerrarRef} type="button" onClick={onCerrar}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-control bg-destructive-soft px-3 py-2 font-semibold text-destructive ring-1 ring-destructive/25 transition hover:bg-destructive hover:text-primary-foreground">
+            <span aria-hidden="true">✕</span> Cerrar
+          </button>
+        </header>
+
+        <div className="grid gap-5 overflow-y-auto p-5">
+          {aviso && <p role="status" className="rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
+          {error && <p role="alert" className="rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
+          {!ticket && !error && (
+            <div aria-busy="true" aria-label="Cargando detalle de la avería" className="grid gap-3">
+              <p role="status" className="flex items-center gap-2 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                <Spinner etiqueta="Cargando avería" /> Cargando toda la información…
+              </p>
+              <Skeleton className="h-5 w-3/4" />
+              <Skeleton className="h-5 w-1/2" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-5 w-2/3" />
+            </div>
+          )}
+          {ticket && (
+            <>
+              {t.descripcion && <p className="text-body text-muted-foreground">{t.descripcion}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`pill ${t.estado === "Resuelta" ? "bg-success-soft text-success" : t.estado === "En curso" ? "bg-info-soft text-info" : "bg-warning-soft text-warning"}`}>{t.estado}</span>
+                <span className={`pill ${t.prioridad === "Alta" ? "bg-destructive-soft text-destructive" : t.prioridad === "Media" ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"}`}>Prioridad {t.prioridad}</span>
+                {sla && (
+                  <span className={`pill ${sla.estado.includes("fuera") ? "bg-destructive text-primary-foreground" : "bg-success-soft text-success"}`} title={sla.texto}>
+                    {sla.textoCorto}{sla.estado === "fuera-sla" ? " · revisar" : ""}
+                  </span>
+                )}
+                {t.estado === "Resuelta" && tiempoResolucionMs(t) !== null && (
+                  <span className="pill bg-success-soft text-success">Resuelta en {formatearDuracion(tiempoResolucionMs(t))}</span>
+                )}
+                {(t.reaperturas ?? 0) > 0 && (
+                  <span className="pill bg-warning-soft text-warning">Reabierta {plural(t.reaperturas ?? 0, "vez", "veces")}</span>
+                )}
+              </div>
+              <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
+                {[
+                  ["Cliente", t.cliente], ["Asignado a", t.tecnico],
+                  ["Categoría", t.categoria], ["Creada", fecha(t.creadaEn)],
+                  ...(t.resueltaEn ? [["Resuelta", fecha(t.resueltaEn)]] : []),
+                  ...(sla ? [["Límite SLA", fecha(sla.limite)]] : []),
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground">{k}</dt>
+                    <dd className="font-semibold">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              {sla && <p className="text-sm text-muted-foreground">{sla.texto}</p>}
+
+              <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+                {puedeCambiarEstado(user.rol) && t.apiId && (
+                  <span className="inline-flex items-center gap-2">
+                    <label className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="modal-estado">Estado</label>
+                    {guardando === "estado" && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando estado" />}
+                    <select id="modal-estado" value={t.estado} disabled={!!guardando}
+                      onChange={(e) => accion("estado", async () => {
+                        const r = await llamarApi("/api/tickets", "PATCH", {
+                          id: t.apiId, status: estadoHaciaApi(e.target.value as Ticket["estado"]),
+                          assigneeId: user.id || undefined,
+                        });
+                        if (r) setTicket(ticketDesdeApi(r));
+                        setAviso(`Avería ${numeroIncidencia(t.id)} ahora está ${e.target.value}.`);
+                        onCambio();
+                      })}
+                      className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+                      <option>Abierta</option><option>En curso</option><option>Resuelta</option>
+                    </select>
+                  </span>
+                )}
+                {puedeReasignar(user.rol) && t.apiId && (
+                  <SelectorAsignable id="modal-asignar" valor={t.asignadoId ?? ""}
+                    etiquetaValor={t.tecnico}
+                    onElegir={(idElegido, persona) => accion("asignar", async () => {
+                      const r = await llamarApi("/api/tickets", "PATCH", {
+                        id: t.apiId, assigneeId: idElegido || null,
+                      });
+                      if (r) setTicket(ticketDesdeApi(r));
+                      setAviso(idElegido
+                        ? `Avería ${numeroIncidencia(t.id)} asignada a ${persona?.nombre ?? "otra persona"}.`
+                        : `Avería ${numeroIncidencia(t.id)} sin asignar.`);
+                      onCambio();
+                    })} />
+                )}
+                {user.rol !== "cliente" && t.apiId && (
+                  <Link href={`/llamadas?incidencia=${t.apiId}`} className="btn-ghost cursor-pointer font-mono uppercase">
+                    Registrar llamada
+                  </Link>
+                )}
+                {t.apiId && (
+                  <Link href={`/incidencias/${t.apiId}`} className="cursor-pointer text-sm font-semibold text-primary">
+                    Abrir página completa →
+                  </Link>
+                )}
+                {puedeBorrar(user.rol, t.creadorId === user.id) && t.apiId && (
+                  <button type="button" disabled={!!guardando}
+                    onClick={() => accion("borrar", async () => {
+                      await llamarApi("/api/tickets", "DELETE", { id: t.apiId });
+                      onCambio();
+                      onCerrar();
+                    })}
+                    className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">
+                    {guardando === "borrar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Borrando" /> Borrando…</> : "Borrar avería"}
+                  </button>
+                )}
+              </div>
+
+              {t.estado === "Resuelta" && t.apiId && (
+                <section className="grid gap-3 border-t border-border pt-4" aria-label="Reabrir avería">
+                  <h3 className="font-mono text-caption uppercase tracking-widest text-primary">Reabrir si se cerró mal</h3>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label" htmlFor="modal-motivo">Motivo de la reapertura</label>
+                      <select id="modal-motivo" value={motivoReapertura}
+                        onChange={(e) => setMotivoReapertura(e.target.value)} className="input cursor-pointer">
+                        {MOTIVOS_REAPERTURA.map((m) => <option key={m.id} value={m.id}>{m.etiqueta}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="modal-detalle-reapertura">Detalle (obligatorio si es «Otro»)</label>
+                      <input id="modal-detalle-reapertura" value={detalleReapertura}
+                        onChange={(e) => setDetalleReapertura(e.target.value)} className="input" />
+                    </div>
+                  </div>
+                  <button type="button" disabled={!!guardando}
+                    onClick={() => accion("reabrir", async () => {
+                      const r = await llamarApi(`/api/tickets/${t.apiId}/reopen`, "POST", {
+                        motivo: motivoReapertura, detalle: detalleReapertura.trim(),
+                      });
+                      if (r) setTicket(ticketDesdeApi(r));
+                      setDetalleReapertura("");
+                      setAviso("Avería reabierta con su motivo en el historial.");
+                      onCambio();
+                    })}
+                    className="btn-primary inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                    {guardando === "reabrir" ? <><Spinner etiqueta="Reabriendo" /> Reabriendo…</> : "Reabrir avería"}
+                  </button>
+                </section>
+              )}
+
+              <section className="grid gap-3 border-t border-border pt-4" aria-label="Envíos de equipos">
+                <h3 className="font-mono text-caption uppercase tracking-widest text-primary">Envíos de equipos</h3>
+                {(t.envios ?? []).length === 0 && <p className="text-muted-foreground">No hay envíos registrados.</p>}
+                {(t.envios ?? []).map((e) => (
+                  <div key={e.id} className="flex flex-wrap items-center gap-2">
+                    <span className="pill bg-accent-soft text-accent">{etiquetaTipoEnvio(e.tipo)}</span>
+                    <span className={`pill ${e.estado === "ENTREGADO" ? "bg-success-soft text-success" : e.estado === "DEVUELTO" ? "bg-destructive-soft text-destructive" : "bg-info-soft text-info"}`}>{etiquetaEstadoEnvio(e.estado)}</span>
+                    <span className="min-w-48 flex-1 text-sm">
+                      {e.seguimiento ? <>Seguimiento <strong>{e.seguimiento}</strong>. </> : null}
+                      {e.nota ?? ""}
+                      <span className="block font-mono text-caption text-muted-foreground">Registrado por {e.autor} · {fecha(e.fecha)}</span>
+                    </span>
+                    {user.rol !== "cliente" && (
+                      <select aria-label={`Estado del envío de ${etiquetaTipoEnvio(e.tipo)}`} value={e.estado}
+                        disabled={!!guardando}
+                        onChange={(ev) => accion(`envio-${e.id}`, async () => {
+                          const r = await llamarApi(`/api/shipments/${e.id}`, "PATCH", { status: ev.target.value });
+                          if (r) setTicket(ticketDesdeApi(r));
+                          onCambio();
+                        })}
+                        className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+                        {ESTADOS_ENVIO.map((x) => <option key={x.id} value={x.id}>{x.etiqueta}</option>)}
+                      </select>
+                    )}
+                  </div>
+                ))}
+              </section>
+
+              {user.rol !== "cliente" && t.apiId && (
+                <section className="grid gap-3 border-t border-border pt-4" aria-label="Llamadas vinculadas">
+                  <h3 className="font-mono text-caption uppercase tracking-widest text-primary">
+                    Llamadas vinculadas{llamadasTotal > 0 ? ` · ${llamadasTotal}` : ""}
+                  </h3>
+                  {llamadas === null ? (
+                    <p className="flex items-center gap-2 text-muted-foreground">
+                      <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Cargando llamadas" /> Cargando llamadas…
+                    </p>
+                  ) : llamadas.length === 0 ? (
+                    <p className="text-muted-foreground">Todavía no hay llamadas registradas en esta avería.</p>
+                  ) : (
+                    <>
+                      <ListaLlamadas llamadas={llamadas} vacio="" />
+                      {llamadas.length < llamadasTotal && (
+                        <button type="button" disabled={guardando === "mas-llamadas"}
+                          onClick={() => accion("mas-llamadas", async () => {
+                            const siguiente = llamadasPagina + 1;
+                            const r = await fetch(`/api/calls?ticketId=${encodeURIComponent(t.apiId!)}&page=${siguiente}&pageSize=10`);
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok) throw new Error(d.error || "No se pudieron cargar más llamadas.");
+                            setLlamadas([...llamadas, ...(d.calls as LlamadaApi[]).map(llamadaDesdeApi)]);
+                            setLlamadasPagina(siguiente);
+                          })}
+                          className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                          {guardando === "mas-llamadas" ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Mostrar más llamadas (${llamadas.length} de ${llamadasTotal})`}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
+
+              <section className="grid gap-3 border-t border-border pt-4" aria-label="Comentarios">
+                <h3 className="font-mono text-caption uppercase tracking-widest text-primary">
+                  Comentarios{(t.comentariosTotal ?? t.comentarios.length) > 0 ? ` · ${t.comentariosTotal ?? t.comentarios.length}` : ""}
+                </h3>
+                {t.comentarios.length === 0 && <p className="text-muted-foreground">Todavía no hay comentarios.</p>}
+                {t.comentarios.map((c) => (
+                  <p key={c.id} className="border-t border-border pt-2 text-sm">
+                    <strong>{c.autor}:</strong> {c.texto}
+                    <span className="block font-mono text-caption text-muted-foreground">{fecha(c.fecha)}</span>
+                  </p>
+                ))}
+                {(t.comentariosTotal ?? 0) > t.comentarios.length && (
+                  <button type="button" disabled={guardando === "mas-comentarios"}
+                    onClick={() => accion("mas-comentarios", async () => {
+                      const nuevo = limiteComentarios + 50;
+                      setLimiteComentarios(nuevo);
+                      await cargar(nuevo, limiteHistorico);
+                    })}
+                    className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                    Mostrar más comentarios ({t.comentarios.length} de {t.comentariosTotal})
+                  </button>
+                )}
+                {user.rol !== "cliente" && (
+                  <PlantillasRespuesta idBase="modal" cliente={t.cliente}
+                    textoActual={comentario} onElegir={setComentario} />
+                )}
+                {t.apiId && (
+                  <form className="flex gap-2" onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!comentario.trim()) return;
+                    accion("comentar", async () => {
+                      const r = await llamarApi(`/api/tickets/${t.apiId}/comments`, "POST", { body: comentario.trim() });
+                      if (r) setTicket(ticketDesdeApi(r));
+                      setComentario("");
+                      setAviso("Comentario añadido.");
+                      onCambio();
+                    });
+                  }}>
+                    <input value={comentario} onChange={(e) => setComentario(e.target.value)}
+                      placeholder="Añadir comentario…" className="input" aria-label="Nuevo comentario" />
+                    <button disabled={!!guardando}
+                      className="btn-ghost inline-flex shrink-0 cursor-pointer items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                      {guardando === "comentar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Enviando" /> Enviando…</> : "Comentar"}
+                    </button>
+                  </form>
+                )}
+              </section>
+
+              <section className="grid gap-3 border-t border-border pt-4" aria-label="Historial de la avería">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-mono text-caption uppercase tracking-widest text-primary">Historial</h3>
+                  <span className="inline-flex items-center gap-2">
+                    <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="modal-filtro-historico">Tipo</label>
+                    <select id="modal-filtro-historico" value={filtroHistorico}
+                      onChange={(e) => setFiltroHistorico(e.target.value)}
+                      className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground">
+                      <option value="TODOS">Todo</option>
+                      <option value="CREADA">Creación</option>
+                      <option value="ESTADO">Estado</option>
+                      <option value="PRIORIDAD">Prioridad</option>
+                      <option value="ASIGNACION">Asignación</option>
+                      <option value="COMENTARIO">Comentarios</option>
+                      <option value="SLA">SLA</option>
+                      <option value="REAPERTURA">Reaperturas</option>
+                      <option value="ENVIO">Envíos</option>
+                      {user.rol !== "cliente" && <option value="LLAMADA">Llamadas</option>}
+                    </select>
+                  </span>
+                </div>
+                {eventos.length === 0 && <p className="text-muted-foreground">Sin eventos de este tipo.</p>}
+                <ol className="relative ml-2 grid gap-4 border-l border-border pl-5">
+                  {eventos.map((a) => (
+                    <li key={a.id} className="relative">
+                      <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive" : "bg-primary"}`} />
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span className={`pill ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive text-primary-foreground" : "bg-accent-soft text-accent"}`}>{etiquetaHistorico(a.tipo)}</span>
+                        <span className="font-mono text-caption text-muted-foreground">{fecha(a.fecha)} · {a.autor}</span>
+                      </p>
+                      <p className="mt-1 text-sm">{a.descripcion}</p>
+                    </li>
+                  ))}
+                </ol>
+                {(t.actividadesTotal ?? 0) > (t.actividades ?? []).length && (
+                  <button type="button" disabled={guardando === "mas-historico"}
+                    onClick={() => accion("mas-historico", async () => {
+                      const nuevo = limiteHistorico + 50;
+                      setLimiteHistorico(nuevo);
+                      await cargar(limiteComentarios, nuevo);
+                    })}
+                    className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
+                    Mostrar más historial ({(t.actividades ?? []).length} de {t.actividadesTotal})
+                  </button>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

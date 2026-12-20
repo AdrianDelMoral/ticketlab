@@ -1,13 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { RegistroLlamada } from "@/lib/model";
 import {
   DIRECCIONES_LLAMADA, RESULTADOS_LLAMADA, TIPIFICACIONES,
   desglosePorTipificacion, esRellamadaPendiente, etiquetaDireccion,
   etiquetaResultado, etiquetaTipificacion, metricasLlamadas,
-  validarNuevaLlamada, type ResultadoNuevaLlamada,
+  validarNuevaLlamada, type DesgloseTipificacion, type MetricasLlamadas,
+  type ResultadoNuevaLlamada,
 } from "@/lib/llamadas";
+import { numeroIncidencia } from "@/lib/paginacion";
 import { Spinner } from "@/components/Cargando";
 
 // Piezas de la pantalla /llamadas (y de la sección de llamadas del
@@ -34,8 +36,8 @@ const COLOR_RESULTADO: Record<string, string> = {
   DERIVADA_OTRO_EQUIPO: "bg-accent-soft text-accent",
 };
 
-export function MetricasLlamadasCards({ llamadas }: { llamadas: RegistroLlamada[] }) {
-  const m = metricasLlamadas(llamadas);
+export function MetricasLlamadasCards({ llamadas, metricas }: { llamadas?: RegistroLlamada[]; metricas?: MetricasLlamadas }) {
+  const m = metricas ?? metricasLlamadas(llamadas ?? []);
   const tarjetas: [string, string | number][] = [
     ["Total registradas", m.total],
     ["Resueltas en llamada", m.resueltasEnLlamada],
@@ -54,12 +56,17 @@ export function MetricasLlamadasCards({ llamadas }: { llamadas: RegistroLlamada[
   );
 }
 
-export function DesgloseTipificacion({ llamadas }: { llamadas: RegistroLlamada[] }) {
-  const desglose = desglosePorTipificacion(llamadas);
+export function DesgloseTipificacion({ llamadas, desglose: desgloseServidor, total }: {
+  llamadas?: RegistroLlamada[];
+  desglose?: DesgloseTipificacion[];
+  total?: number;
+}) {
+  const desglose = desgloseServidor ?? desglosePorTipificacion(llamadas ?? []);
+  const totalLlamadas = total ?? (llamadas ?? []).length;
   return (
     <section className="card mt-6 grid gap-3 p-5" aria-label="Desglose por tipificación">
       <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Desglose por tipificación</h2>
-      {llamadas.length === 0 ? (
+      {totalLlamadas === 0 ? (
         <p className="text-muted-foreground">Todavía no hay llamadas registradas.</p>
       ) : (
         <ul className="grid gap-2">
@@ -69,7 +76,7 @@ export function DesgloseTipificacion({ llamadas }: { llamadas: RegistroLlamada[]
               <span
                 role="progressbar" aria-label={`${d.etiqueta}: ${d.total} llamadas`}
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={d.porcentaje}
-                aria-valuetext={`${d.total} de ${llamadas.length} llamadas (${d.porcentaje} %)`}
+                aria-valuetext={`${d.total} de ${totalLlamadas} llamadas (${d.porcentaje} %)`}
                 className="h-3 min-w-0 flex-1 overflow-hidden rounded-control border border-border bg-muted"
               >
                 <span className="block h-full bg-primary" style={{ width: `${d.porcentaje}%` }} />
@@ -110,7 +117,7 @@ export function ListaLlamadas({ llamadas, vacio }: { llamadas: RegistroLlamada[]
               <span>{l.cliente || "Sin cliente indicado"} · registrada por {l.agente}</span>
               {l.incidenciaId && l.incidenciaNumero !== null && (
                 <Link href={`/incidencias/${l.incidenciaId}`} className="cursor-pointer font-semibold normal-case tracking-normal text-primary">
-                  Incidencia #{l.incidenciaNumero}{l.incidenciaTitulo ? ` · ${l.incidenciaTitulo}` : ""}
+                  Incidencia {numeroIncidencia(l.incidenciaNumero)}{l.incidenciaTitulo ? ` · ${l.incidenciaTitulo}` : ""}
                 </Link>
               )}
             </p>
@@ -121,11 +128,68 @@ export function ListaLlamadas({ llamadas, vacio }: { llamadas: RegistroLlamada[]
   );
 }
 
+export function TablaLlamadas({ llamadas, vacio }: { llamadas: RegistroLlamada[]; vacio: string }) {
+  if (llamadas.length === 0)
+    return <p className="card mt-4 p-5 text-muted-foreground">{vacio}</p>;
+  const ahora = new Date();
+  return (
+    <div className="card mt-4 overflow-x-auto">
+      <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b border-border font-mono text-caption uppercase tracking-widest text-muted-foreground">
+            <th scope="col" className="whitespace-nowrap px-4 py-3">Fecha</th>
+            <th scope="col" className="whitespace-nowrap px-4 py-3">Tipificación</th>
+            <th scope="col" className="whitespace-nowrap px-4 py-3">Resultado</th>
+            <th scope="col" className="px-4 py-3">Resumen</th>
+            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Cliente</th>
+            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Agente</th>
+            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 md:table-cell">Duración</th>
+            <th scope="col" className="hidden whitespace-nowrap px-4 py-3 xl:table-cell">Incidencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {llamadas.map((l) => {
+            const pendiente = esRellamadaPendiente(l, ahora);
+            const vencida = l.resultado === "RELLAMADA_PROGRAMADA" && !!l.rellamadaEn && !pendiente;
+            return (
+              <tr key={l.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
+                <td className="whitespace-nowrap px-4 py-3 font-mono text-caption text-muted-foreground">
+                  {fechaLlamada(l.fecha)}
+                  <span className="block">{etiquetaDireccion(l.direccion)}</span>
+                </td>
+                <td className="px-4 py-3"><span className="pill whitespace-nowrap bg-accent-soft text-accent">{etiquetaTipificacion(l.tipificacion)}</span></td>
+                <td className="px-4 py-3">
+                  <span className={`pill whitespace-nowrap ${COLOR_RESULTADO[l.resultado] ?? "bg-muted text-foreground"}`}>{etiquetaResultado(l.resultado)}</span>
+                  {pendiente && <span className="pill mt-1 block w-fit whitespace-nowrap bg-warning-soft text-warning">Rellamada {fechaLlamada(l.rellamadaEn)}</span>}
+                  {vencida && <span className="pill mt-1 block w-fit whitespace-nowrap bg-destructive text-primary-foreground">Vencida {fechaLlamada(l.rellamadaEn)}</span>}
+                </td>
+                <td className="max-w-md px-4 py-3">
+                  <p className="line-clamp-2" title={l.resumen}>{l.resumen}</p>
+                  {l.proximaAccion && <p className="mt-1 truncate text-caption text-muted-foreground" title={l.proximaAccion}>Próxima acción: {l.proximaAccion}</p>}
+                </td>
+                <td className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">{l.cliente || "—"}</td>
+                <td className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">{l.agente}</td>
+                <td className="hidden whitespace-nowrap px-4 py-3 font-mono md:table-cell">{l.duracionMin} min</td>
+                <td className="hidden px-4 py-3 xl:table-cell">
+                  {l.incidenciaId && l.incidenciaNumero !== null ? (
+                    <Link href={`/incidencias/${l.incidenciaId}`} className="cursor-pointer font-semibold text-primary">
+                      {numeroIncidencia(l.incidenciaNumero)}
+                    </Link>
+                  ) : <span className="text-muted-foreground">—</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function FormularioLlamada({
-  incidencias, incidenciaPreseleccionada, onRegistrar,
+  incidenciaPreseleccionada, onRegistrar,
 }: {
-  incidencias: IncidenciaVinculable[];
-  incidenciaPreseleccionada?: string | null;
+  incidenciaPreseleccionada?: IncidenciaVinculable | null;
   onRegistrar: (datos: DatosNuevaLlamada) => Promise<void>;
 }) {
   const [direccion, setDireccion] = useState("ENTRANTE");
@@ -133,15 +197,49 @@ export function FormularioLlamada({
   const [resultado, setResultado] = useState("RESUELTA_EN_LLAMADA");
   const [cliente, setCliente] = useState("");
   const [duracion, setDuracion] = useState("5");
-  const [incidenciaId, setIncidenciaId] = useState(incidenciaPreseleccionada ?? "");
+  const [incidencia, setIncidencia] = useState<IncidenciaVinculable | null>(incidenciaPreseleccionada ?? null);
+  const [busquedaIncidencia, setBusquedaIncidencia] = useState("");
+  const [resultadosIncidencia, setResultadosIncidencia] = useState<IncidenciaVinculable[]>([]);
+  const [totalIncidencias, setTotalIncidencias] = useState(0);
+  const [buscandoIncidencia, setBuscandoIncidencia] = useState(false);
+  const [selectorAbierto, setSelectorAbierto] = useState(false);
+  const cajaIncidencia = useRef<HTMLDivElement>(null);
   const [resumen, setResumen] = useState("");
   const [proximaAccion, setProximaAccion] = useState("");
   const [rellamada, setRellamada] = useState("");
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const preseleccionada = incidenciaPreseleccionada
-    ? incidencias.find((t) => t.id === incidenciaPreseleccionada)
-    : undefined;
+  const preseleccionada = incidenciaPreseleccionada ?? undefined;
+
+  // Selector de incidencia vinculada con búsqueda en servidor: con
+  // miles de averías no se cargan todas las opciones.
+  useEffect(() => {
+    if (!selectorAbierto) return;
+    let vivo = true;
+    setBuscandoIncidencia(true);
+    const t = setTimeout(() => {
+      fetch(`/api/tickets?q=${encodeURIComponent(busquedaIncidencia)}&pageSize=10&orden=recientes`)
+        .then(async (r) => (r.ok ? r.json() : { tickets: [], pagination: { total: 0 } }))
+        .then((d) => {
+          if (!vivo) return;
+          setResultadosIncidencia((d.tickets as { id: string; number: number; title: string; status: string }[])
+            .map((x) => ({ id: x.id, number: x.number, title: x.title, status: x.status })));
+          setTotalIncidencias(d.pagination?.total ?? 0);
+        })
+        .catch(() => { if (vivo) setResultadosIncidencia([]); })
+        .finally(() => { if (vivo) setBuscandoIncidencia(false); });
+    }, 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [selectorAbierto, busquedaIncidencia]);
+
+  useEffect(() => {
+    const cerrar = (e: MouseEvent) => {
+      if (cajaIncidencia.current && !cajaIncidencia.current.contains(e.target as Node))
+        setSelectorAbierto(false);
+    };
+    document.addEventListener("mousedown", cerrar);
+    return () => document.removeEventListener("mousedown", cerrar);
+  }, []);
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
@@ -149,7 +247,7 @@ export function FormularioLlamada({
     const v = validarNuevaLlamada({
       direction: direccion, category: tipificacion, outcome: resultado,
       customer: cliente, summary: resumen, nextAction: proximaAccion,
-      durationMin: duracion, ticketId: incidenciaId || null,
+      durationMin: duracion, ticketId: incidencia?.id ?? null,
       callbackAt: rellamada ? new Date(rellamada).toISOString() : "",
     });
     if (!v.ok) { setError(v.error); return; }
@@ -167,7 +265,7 @@ export function FormularioLlamada({
       <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
         <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Registrar llamada</h2>
         {preseleccionada && (
-          <span className="pill bg-info-soft text-info">Incidencia preseleccionada #{preseleccionada.number}</span>
+          <span className="pill bg-info-soft text-info">Incidencia preseleccionada {numeroIncidencia(preseleccionada.number)}</span>
         )}
       </div>
       <div>
@@ -206,14 +304,51 @@ export function FormularioLlamada({
         <input id="llamada-cliente" value={cliente} onChange={(e) => setCliente(e.target.value)}
           placeholder="Ej.: Cliente demo A" className="input" maxLength={80} />
       </div>
-      <div>
+      <div ref={cajaIncidencia} className="relative">
         <label className="label" htmlFor="llamada-incidencia">Incidencia vinculada (opcional)</label>
-        <select id="llamada-incidencia" value={incidenciaId} onChange={(e) => setIncidenciaId(e.target.value)} className="input cursor-pointer">
-          <option value="">Sin incidencia vinculada</option>
-          {incidencias.map((t) => (
-            <option key={t.id} value={t.id}>#{t.number} · {t.title.length > 56 ? `${t.title.slice(0, 56)}…` : t.title}</option>
-          ))}
-        </select>
+        {incidencia ? (
+          <span className="flex items-center gap-2 rounded-control border border-border bg-card px-3 py-3 text-sm">
+            <span className="min-w-0 flex-1 truncate font-semibold">
+              {numeroIncidencia(incidencia.number)} · {incidencia.title}
+            </span>
+            <button type="button" onClick={() => setIncidencia(null)}
+              className="shrink-0 cursor-pointer font-semibold text-destructive">
+              Quitar
+            </button>
+          </span>
+        ) : (
+          <>
+            <input id="llamada-incidencia" value={busquedaIncidencia}
+              onFocus={() => setSelectorAbierto(true)}
+              onChange={(e) => { setBusquedaIncidencia(e.target.value); setSelectorAbierto(true); }}
+              placeholder="Buscar por número (#230), título o cliente…"
+              className="input" autoComplete="off" />
+            {selectorAbierto && (
+              <span className="absolute left-0 right-0 top-full z-30 mt-2 grid gap-1 rounded-card bg-card p-2 shadow-card ring-1 ring-border">
+                {buscandoIncidencia && (
+                  <span className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
+                    <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Buscando incidencias" /> Buscando…
+                  </span>
+                )}
+                {!buscandoIncidencia && resultadosIncidencia.length === 0 && (
+                  <span className="px-3 py-2 text-sm text-muted-foreground">Ninguna incidencia coincide.</span>
+                )}
+                {resultadosIncidencia.map((t) => (
+                  <button key={t.id} type="button"
+                    onClick={() => { setIncidencia(t); setSelectorAbierto(false); setBusquedaIncidencia(""); }}
+                    className="cursor-pointer rounded-control px-3 py-2 text-left text-sm hover:bg-muted">
+                    <strong>{numeroIncidencia(t.number)}</strong> · {t.title.length > 56 ? `${t.title.slice(0, 56)}…` : t.title}
+                  </button>
+                ))}
+                {totalIncidencias > resultadosIncidencia.length && (
+                  <span className="px-3 py-1 font-mono text-caption text-muted-foreground">
+                    Mostrando {resultadosIncidencia.length} de {totalIncidencias}: afina la búsqueda.
+                  </span>
+                )}
+              </span>
+            )}
+          </>
+        )}
       </div>
       <div className="sm:col-span-2">
         <label className="label" htmlFor="llamada-resumen">Resumen de la llamada</label>
