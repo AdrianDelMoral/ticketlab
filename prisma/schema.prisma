@@ -30,6 +30,7 @@ model User {
   name            String
   email           String    @unique
   role            Role
+  passwordHash    String?
   createdTickets  Ticket[]  @relation("Creator")
   assignedTickets Ticket[]  @relation("Assignee")
   comments        Comment[]
