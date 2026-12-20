@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
+const HASH_ADMIN_DEMO = "$2b$10$Vabur/TYv5Oqurzqacih3.E/yGhilpzUUe37t2CQgY4.fJSZyR0WC";
 const HASH_DEMO = "$2b$10$NkaXPwGsYLF0yEpYl.eQq.81CbKM5XpyMME4v4h1A8m11sMH29GbK";
 const users = [
  ["u-admin","Adrián","admin@ticketlab.local","ADMIN","adelmor7"],
@@ -8,8 +9,8 @@ const users = [
  ["u-cliente","Laura","cliente@ticketlab.demo","CLIENTE","lgarcia"],
 ];
 for (const [id,name,email,role,username] of users) {
-  // El admin adelmor7 no lleva contraseña demo: la fija Adrián desde la app
-  // con sesión admin de GitHub. El seed nunca sobrescribe su contraseña.
+  // El admin adelmor7 arranca con contraseña demo elegida por Adrián y
+  // puede cambiarla desde la app; el seed no sobrescribe una ya fijada.
   const esAdmin = role === "ADMIN";
   const datos = {name,role,username,...(esAdmin?{}:{passwordHash:HASH_DEMO})};
   // Idempotente aunque ya exista una fila con otro id/email (p. ej. el
@@ -18,9 +19,9 @@ for (const [id,name,email,role,username] of users) {
     where:{OR:[{id},{email},{username}]},
   });
   if (existente) {
-    await prisma.user.update({where:{id:existente.id},data:datos});
+    await prisma.user.update({where:{id:existente.id},data:{...datos,...(esAdmin&&!existente.passwordHash?{passwordHash:HASH_ADMIN_DEMO}:{})}});
   } else {
-    await prisma.user.create({data:{id,email,...datos,passwordHash:esAdmin?null:HASH_DEMO}});
+    await prisma.user.create({data:{id,email,...datos,passwordHash:esAdmin?HASH_ADMIN_DEMO:HASH_DEMO}});
   }
 }
 const categorias = {};
