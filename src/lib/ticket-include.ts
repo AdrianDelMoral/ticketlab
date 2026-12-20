@@ -6,5 +6,6 @@ export const ticketInclude = {
   category: true,
   comments: { include: { author: usuarioPublico }, orderBy: { createdAt: "asc" } },
   activities: { include: { author: usuarioPublico }, orderBy: { createdAt: "asc" } },
+  shipments: { include: { author: usuarioPublico }, orderBy: { createdAt: "asc" } },
 } as const;
 export const usuarioPublicoSelect = usuarioPublico;

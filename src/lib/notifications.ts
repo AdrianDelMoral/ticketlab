@@ -21,3 +21,8 @@ export const puedeVerTicket = (rol: Rol, creatorId: string, userId: string) =>
 
 export const contarNoLeidas = (ns: { leida: boolean }[]) =>
   ns.filter((n) => !n.leida).length;
+
+export const textoReapertura = (actor: string, numero: number, motivo: string) =>
+  `${actor} reabrió la incidencia #${numero}: ${motivo}`;
+export const textoEnvio = (actor: string, numero: number, equipo: string, estado: string) =>
+  `${actor} actualizó el envío de ${equipo} de tu incidencia #${numero}: ${estado}`;

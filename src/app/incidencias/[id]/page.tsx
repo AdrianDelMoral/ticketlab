@@ -9,6 +9,7 @@ import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/
 import { fueraDeSla } from "@/lib/ticket-utils";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
+import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoResolucionMs } from "@/lib/resolucion";
 
 interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 const fecha = (iso?: string) =>
@@ -28,6 +29,12 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [filtroHistorico, setFiltroHistorico] = useState("TODOS");
+  const [motivoReapertura, setMotivoReapertura] = useState("SIGUE_FALLANDO");
+  const [detalleReapertura, setDetalleReapertura] = useState("");
+  const [tipoEnvio, setTipoEnvio] = useState("ROUTER");
+  const [estadoEnvio, setEstadoEnvio] = useState("PREPARANDO");
+  const [seguimiento, setSeguimiento] = useState("");
+  const [notaEnvio, setNotaEnvio] = useState("");
 
   useEffect(() => {
     if (!session?.user) return;
@@ -72,6 +79,23 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
     setComentario("");
     setAviso(`Comentario añadido a #${ticket.id}.`);
   });
+  const reabrir = () => ticket && accion(async () => {
+    const r = await llamar(`/api/tickets/${ticket.apiId}/reopen`, "POST", { motivo: motivoReapertura, detalle: detalleReapertura.trim() });
+    if (r) setTicket(ticketDesdeApi(r));
+    setDetalleReapertura("");
+    setAviso(`Incidencia #${ticket.id} reabierta. Queda registrado el motivo en el histórico.`);
+  });
+  const crearEnvio = () => ticket && accion(async () => {
+    const r = await llamar(`/api/tickets/${ticket.apiId}/shipments`, "POST", { type: tipoEnvio, status: estadoEnvio, tracking: seguimiento.trim(), note: notaEnvio.trim() });
+    if (r) setTicket(ticketDesdeApi(r));
+    setSeguimiento(""); setNotaEnvio("");
+    setAviso(`Envío de ${etiquetaTipoEnvio(tipoEnvio).toLowerCase()} registrado en #${ticket.id}.`);
+  });
+  const cambiarEnvio = (envioId: string, status: string) => ticket && accion(async () => {
+    const r = await llamar(`/api/shipments/${envioId}`, "PATCH", { status });
+    if (r) setTicket(ticketDesdeApi(r));
+    setAviso(`Envío actualizado a ${etiquetaEstadoEnvio(status)}.`);
+  });
   const borrar = () => ticket && accion(async () => {
     await llamar("/api/tickets", "DELETE", { id: ticket.apiId });
     router.push("/");
@@ -106,9 +130,11 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               <span className={`pill ${ticket.estado === "Resuelta" ? "bg-success-soft text-success" : ticket.estado === "En curso" ? "bg-info-soft text-info" : "bg-warning-soft text-warning"}`}>{ticket.estado}</span>
               <span className={`pill ${ticket.prioridad === "Alta" ? "bg-destructive-soft text-destructive" : ticket.prioridad === "Media" ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"}`}>Prioridad {ticket.prioridad}</span>
               {fueraDeSla(ticket) && <span className="pill bg-destructive text-primary-foreground" title="Lleva más de 48 horas sin resolverse: revisar qué ocurre">Fuera de SLA · revisar</span>}
+              {ticket.estado === "Resuelta" && tiempoResolucionMs(ticket) !== null && <span className="pill bg-success-soft text-success">Resuelta en {formatearDuracion(tiempoResolucionMs(ticket))}</span>}
+              {(ticket.reaperturas ?? 0) > 0 && <span className="pill bg-warning-soft text-warning">Reabierta {ticket.reaperturas} {ticket.reaperturas === 1 ? "vez" : "veces"}</span>}
             </div>
             <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
-              {[["Cliente", ticket.cliente], ["Asignado a", ticket.tecnico], ["Categoría", ticket.categoria], ["Creada", fecha(ticket.creadaEn)]].map(([k, v]) => (
+              {[["Cliente", ticket.cliente], ["Asignado a", ticket.tecnico], ["Categoría", ticket.categoria], ["Creada", fecha(ticket.creadaEn)], ...(ticket.resueltaEn ? [["Resuelta", fecha(ticket.resueltaEn)]] : [])].map(([k, v]) => (
                 <div key={k}><dt className="font-mono text-caption uppercase tracking-widest text-muted-foreground">{k}</dt><dd className="font-semibold">{v}</dd></div>
               ))}
             </dl>
@@ -134,6 +160,75 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 <button disabled={guardando} onClick={borrar} className="cursor-pointer text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">Borrar incidencia</button>
               )}
             </div>
+          </section>
+
+          {ticket.estado === "Resuelta" && (
+            <section id="reabrir" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
+              <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Reabrir incidencia</h2>
+              <p className="text-sm text-muted-foreground">Si se cerró incorrectamente o no quedó bien resuelta, reábrela indicando el motivo. Quedará en el histórico y se avisará al equipo.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="label" htmlFor="motivo-reapertura">Motivo de la reapertura</label>
+                  <select id="motivo-reapertura" value={motivoReapertura} onChange={(e) => setMotivoReapertura(e.target.value)} className="input cursor-pointer">
+                    {MOTIVOS_REAPERTURA.map((m) => <option key={m.id} value={m.id}>{m.etiqueta}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="detalle-reapertura">Detalle (obligatorio si es «Otro»)</label>
+                  <input id="detalle-reapertura" value={detalleReapertura} onChange={(e) => setDetalleReapertura(e.target.value)} placeholder="Ej.: sigue sin imprimir tras reiniciar" className="input" />
+                </div>
+              </div>
+              <button disabled={guardando} onClick={reabrir} className="btn-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">Reabrir incidencia</button>
+            </section>
+          )}
+
+          <section id="envios" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
+            <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Envíos de equipos</h2>
+            {(ticket.envios ?? []).length === 0 && <p className="text-muted-foreground">No hay envíos registrados en esta incidencia.</p>}
+            {(ticket.envios ?? []).map((e) => (
+              <div key={e.id} className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <span className="pill bg-accent-soft text-accent">{etiquetaTipoEnvio(e.tipo)}</span>
+                <span className={`pill ${e.estado === "ENTREGADO" ? "bg-success-soft text-success" : e.estado === "DEVUELTO" ? "bg-destructive-soft text-destructive" : "bg-info-soft text-info"}`}>{etiquetaEstadoEnvio(e.estado)}</span>
+                <span className="min-w-52 flex-1 text-sm">
+                  {e.seguimiento ? <>Seguimiento <strong>{e.seguimiento}</strong>. </> : null}
+                  {e.nota ?? ""}
+                  <span className="block font-mono text-caption text-muted-foreground">Registrado por {e.autor} · {fecha(e.fecha)}{e.entregadoEn ? ` · Entregado ${fecha(e.entregadoEn)}` : ""}</span>
+                </span>
+                {user.rol !== "cliente" && (
+                  <span className="inline-flex items-center gap-2">
+                    <label className="font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor={`envio-${e.id}`}>Estado</label>
+                    <select id={`envio-${e.id}`} value={e.estado} disabled={guardando} onChange={(ev) => cambiarEnvio(e.id, ev.target.value)} className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+                      {ESTADOS_ENVIO.map((x) => <option key={x.id} value={x.id}>{x.etiqueta}</option>)}
+                    </select>
+                  </span>
+                )}
+              </div>
+            ))}
+            {user.rol !== "cliente" && (
+              <form className="mt-2 grid gap-3 border-t border-border pt-4 sm:grid-cols-2" onSubmit={(ev) => { ev.preventDefault(); crearEnvio(); }}>
+                <div>
+                  <label className="label" htmlFor="tipo-envio">Tipo de envío</label>
+                  <select id="tipo-envio" value={tipoEnvio} onChange={(e) => setTipoEnvio(e.target.value)} className="input cursor-pointer">
+                    {TIPOS_ENVIO.map((t) => <option key={t.id} value={t.id}>{t.etiqueta}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="estado-envio">Estado</label>
+                  <select id="estado-envio" value={estadoEnvio} onChange={(e) => setEstadoEnvio(e.target.value)} className="input cursor-pointer">
+                    {ESTADOS_ENVIO.map((x) => <option key={x.id} value={x.id}>{x.etiqueta}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="seguimiento-envio">Referencia / seguimiento</label>
+                  <input id="seguimiento-envio" value={seguimiento} onChange={(e) => setSeguimiento(e.target.value)} placeholder="Ej.: ES123456789" className="input" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="nota-envio">Nota</label>
+                  <input id="nota-envio" value={notaEnvio} onChange={(e) => setNotaEnvio(e.target.value)} placeholder="Ej.: router de sustitución" className="input" />
+                </div>
+                <button disabled={guardando} className="btn-ghost cursor-pointer sm:col-span-2 disabled:cursor-not-allowed disabled:opacity-60">Registrar envío</button>
+              </form>
+            )}
           </section>
 
           <section className="card mt-6 grid gap-3 p-6">
@@ -168,6 +263,8 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                   <option value="ASIGNACION">Asignación</option>
                   <option value="COMENTARIO">Comentarios</option>
                   <option value="SLA">SLA</option>
+                  <option value="REAPERTURA">Reaperturas</option>
+                  <option value="ENVIO">Envíos</option>
                 </select>
               </span>
             </div>
@@ -178,9 +275,9 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             <ol className="relative ml-2 grid gap-4 border-l border-border pl-5">
               {filtrarHistorico(historicoCompleto(ticket), filtroHistorico).map((a) => (
                 <li key={a.id} className="relative">
-                  <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" ? "bg-destructive" : "bg-primary"}`} />
+                  <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive" : "bg-primary"}`} />
                   <p className="flex flex-wrap items-center gap-2">
-                    <span className={`pill ${a.tipo === "SLA" ? "bg-destructive text-primary-foreground" : "bg-accent-soft text-accent"}`}>{etiquetaHistorico(a.tipo)}</span>
+                    <span className={`pill ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive text-primary-foreground" : "bg-accent-soft text-accent"}`}>{etiquetaHistorico(a.tipo)}</span>
                     <span className="font-mono text-caption text-muted-foreground">{fecha(a.fecha)} · {a.autor}</span>
                   </p>
                   <p className="mt-1 text-sm">{a.descripcion}</p>
