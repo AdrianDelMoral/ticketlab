@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@theme {
+  --color-brand: #6d28d9; --color-brand-hover: #5b21b6; --color-brand-soft: #ede9fe;
+  --color-accent: #0f766e; --color-accent-soft: #ccfbf1;
+  --color-info: #2563eb; --color-info-soft: #dbeafe;
+  --color-success: #047857; --color-success-soft: #d1fae5;
+  --color-warning: #b45309; --color-warning-soft: #fef3c7;
+  --color-danger: #b91c1c; --color-danger-soft: #fee2e2;
+  --color-ink: #1e1b2e; --color-muted: #6b7280; --color-line: #e7e2f5; --color-page: #f7f5ff;
+  --radius-card: 1rem; --radius-control: 0.75rem;
+  --shadow-card: 0 1px 3px rgb(30 27 46 / .06), 0 8px 24px rgb(109 40 217 / .05);
+  --font-sans: Inter, system-ui, sans-serif;
+}
+:root { color-scheme: light; }
+body { @apply bg-page text-ink font-sans antialiased; }
+@layer components {
+  .card { @apply rounded-card bg-white shadow-card ring-1 ring-line; }
+  .input { @apply w-full rounded-control border border-line bg-white px-4 py-3 text-base text-ink outline-none transition placeholder:text-muted focus:border-brand focus:ring-4 focus:ring-brand/15; }
+  select.input { @apply cursor-pointer; }
+  .label { @apply mb-1.5 block text-sm font-semibold text-ink; }
+  .btn-primary { @apply cursor-pointer rounded-control bg-brand px-5 py-3 font-semibold text-white transition hover:bg-brand-hover focus:outline-none focus:ring-4 focus:ring-brand/25 disabled:opacity-50; }
+  .btn-ghost { @apply cursor-pointer rounded-control bg-white px-4 py-2.5 font-semibold shadow-card ring-1 ring-line transition hover:ring-brand/40; }
+  .pill { @apply rounded-full px-3 py-1 text-xs font-bold; }
+}
