@@ -227,3 +227,32 @@ export function ordenarAgentes(
     a.nombre.localeCompare(b.nombre),
   );
 }
+
+// --- Escalabilidad del panel: búsqueda, filtros y paginación ---
+// Con decenas o cientos de agentes no se pintan todas las tarjetas:
+// la API agrega por agente, filtra/ordena/pagina en servidor y los
+// totales siguen siendo globales.
+export const UMBRAL_CARGA_ALTA = 10;
+
+export const FILTROS_AGENTES = [
+  { id: "todos", etiqueta: "Todos los agentes" },
+  { id: "fuera-sla", etiqueta: "Con fuera de SLA" },
+  { id: "carga-alta", etiqueta: `Carga alta (${UMBRAL_CARGA_ALTA}+ activas)` },
+  { id: "rellamadas", etiqueta: "Con rellamadas pendientes" },
+] as const;
+export type FiltroAgentes = (typeof FILTROS_AGENTES)[number]["id"];
+
+export function filtrarAgentes(
+  agentes: AgenteCoordinacion[],
+  busqueda: string,
+  filtro: string,
+): AgenteCoordinacion[] {
+  const q = busqueda.trim().toLowerCase();
+  return agentes.filter((a) => {
+    if (filtro === "fuera-sla" && a.fueraSla === 0) return false;
+    if (filtro === "carga-alta" && a.activas < UMBRAL_CARGA_ALTA) return false;
+    if (filtro === "rellamadas" && a.rellamadasPendientes === 0) return false;
+    if (!q) return true;
+    return [a.nombre, a.usuario ?? "", a.rol].join(" ").toLowerCase().includes(q);
+  });
+}

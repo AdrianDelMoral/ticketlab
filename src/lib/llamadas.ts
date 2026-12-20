@@ -200,11 +200,15 @@ export interface DesgloseTipificacion {
 }
 
 // Todas las tipificaciones (también las de cero), de más a menos
-// llamadas; desempate por etiqueta para un orden estable.
-export function desglosePorTipificacion(llamadas: RegistroLlamada[]): DesgloseTipificacion[] {
-  const total = llamadas.length;
+// llamadas; desempate por etiqueta para un orden estable. La versión
+// desde conteos la usa la API con groupBy, sin cargar todas las
+// llamadas para el desglose.
+export function desgloseDesdeConteos(
+  conteos: Map<string, number>,
+  total: number,
+): DesgloseTipificacion[] {
   return TIPIFICACIONES.map((t) => {
-    const n = llamadas.filter((l) => l.tipificacion === t.id).length;
+    const n = conteos.get(t.id) ?? 0;
     return {
       id: t.id,
       etiqueta: t.etiqueta,
@@ -212,6 +216,12 @@ export function desglosePorTipificacion(llamadas: RegistroLlamada[]): DesgloseTi
       porcentaje: total ? Math.round((n / total) * 100) : 0,
     };
   }).sort((a, b) => b.total - a.total || a.etiqueta.localeCompare(b.etiqueta));
+}
+
+export function desglosePorTipificacion(llamadas: RegistroLlamada[]): DesgloseTipificacion[] {
+  const conteos = new Map<string, number>();
+  for (const l of llamadas) conteos.set(l.tipificacion, (conteos.get(l.tipificacion) ?? 0) + 1);
+  return desgloseDesdeConteos(conteos, llamadas.length);
 }
 
 export function filtrarLlamadas(
