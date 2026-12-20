@@ -27,7 +27,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       return true;
     },
-    jwt({ token, user, account, profile }) { if (user) { token.id = user.id; token.role = account?.provider === "github" ? "ADMIN" : (user as {role?:string}).role; } return token; },
+    async jwt({ token, user, account }) {
+      if (user) {
+        if (account?.provider === "github") {
+          // El admin también necesita fila en PostgreSQL para ser creador/autor (FK).
+          const email = String(user.email ?? "admin@ticketlab.local").toLowerCase();
+          const prisma = await getPrisma();
+          const admin = await prisma.user.upsert({
+            where: { email },
+            update: { name: user.name ?? "Adrián", role: "ADMIN" },
+            create: { name: user.name ?? "Adrián", email, role: "ADMIN" },
+          });
+          token.id = admin.id; token.role = "ADMIN";
+        } else { token.id = user.id; token.role = (user as {role?:string}).role; }
+      }
+      return token;
+    },
     session({ session, token }) { if (session.user) { session.user.id = String(token.id ?? ""); (session.user as {role?:string}).role = String(token.role ?? "CLIENTE"); } return session; },
   },
 });
