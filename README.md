@@ -16,14 +16,18 @@ npm run dev
 npm test
 
 ## Usuarios de demo
-- Sara — técnico: usuario sruiz / demo1234
+- Sara — agente: usuario sruiz / demo1234
+- Marta — coordinadora: usuario mlopez / demo1234
 - Laura — cliente: usuario lgarcia / demo1234
 - Admin: Adrián, con GitHub o con su usuario adelmor7 y contraseña privada fijada desde la app (sin admin demo público).
 
 ## Cómo funciona
 La interfaz está conectada a la API real (`/api/tickets`) y todo
-persiste en PostgreSQL: crear incidencias, cambiar estado (técnico o
-admin, que además se autoasigna), comentar y borrar (creador o admin).
+persiste en PostgreSQL. Roles: cliente crea y comenta (borra solo las
+suyas); agente crea, comenta y cambia estado/prioridad autoasignándose;
+coordinador además reasigna a otra persona y borra cualquier incidencia;
+admin todo, incluido fijar la contraseña privada de adelmor7. El rol
+legacy TECNICO se trata como agente.
 Los enums de la base de datos (ABIERTA/EN_CURSO/RESUELTA,
 BAJA/MEDIA/ALTA) se mapean a etiquetas en español en
 `src/lib/api-tickets.ts`, con validación compartida entre cliente y
@@ -33,8 +37,8 @@ local de demostración, sin guardar en servidor.
 Endpoints:
 - `GET /api/tickets` — lista con creador, técnico, categoría y comentarios.
 - `POST /api/tickets` — crear (sesión requerida).
-- `PATCH /api/tickets` — estado/prioridad/asignación (técnico o admin).
-- `DELETE /api/tickets` — borrar (creador o admin).
+- `PATCH /api/tickets` — estado/prioridad (agente, coordinador o admin); reasignar a otra persona solo coordinador o admin.
+- `DELETE /api/tickets` — borrar (creador, coordinador o admin).
 - `POST /api/tickets/[id]/comments` — comentar (sesión requerida).
 
 Las respuestas nunca incluyen `passwordHash`.
