@@ -7,10 +7,10 @@ import { estadoHaciaApi, prioridadHaciaApi, ticketDesdeApi, type TicketApi } fro
 import { signIn, signOut, useSession } from "next-auth/react";
 const inicial: Ticket[] = ticketsDemo.map(t=>({...t,descripcion:"Incidencia de demostración.",comentarios:[]}));
 export default function Home(){
- const {data:session,status}=useSession(); const user:User|null=session?.user?{id:session.user.id||"",nombre:session.user.name||"",email:session.user.email||"",rol:String((session.user as {role?:string}).role||"CLIENTE").toLowerCase() as User["rol"]}:null; const [email,setEmail]=useState("tecnico@ticketlab.demo"); const [password,setPassword]=useState("demo1234"); const [error,setError]=useState("");
+ const {data:session,status}=useSession(); const user:User|null=session?.user?{id:session.user.id||"",nombre:session.user.name||"",email:session.user.email||"",rol:String((session.user as {role?:string}).role||"CLIENTE").toLowerCase() as User["rol"]}:null; const [email,setEmail]=useState("sruiz"); const [password,setPassword]=useState("demo1234"); const [error,setError]=useState("");
  const [tickets,setTickets]=useState<Ticket[]>([]);
  const [titulo,setTitulo]=useState(""); const [categoria,setCategoria]=useState("Acceso"); const [prioridad,setPrioridad]=useState<Ticket["prioridad"]>("Media");
- const [filtro,setFiltro]=useState("Todas"); const [busqueda,setBusqueda]=useState(""); const [aviso,setAviso]=useState(""); const [comentario,setComentario]=useState<Record<number,string>>({}); const [parallax,setParallax]=useState({x:0,y:0});
+ const [filtro,setFiltro]=useState("Todas"); const [busqueda,setBusqueda]=useState(""); const [aviso,setAviso]=useState(""); const [comentario,setComentario]=useState<Record<number,string>>({}); const [parallax,setParallax]=useState({x:0,y:0}); const [claveAdmin,setClaveAdmin]=useState("");
  const [cargando,setCargando]=useState(false); const [guardando,setGuardando]=useState(false); const [modoLocal,setModoLocal]=useState(false); const [errorApi,setErrorApi]=useState("");
  useEffect(()=>{ if(!session?.user) return; let vivo=true; setCargando(true);
    fetch("/api/tickets").then(async r=>{ if(!r.ok) throw new Error(); return r.json(); })
@@ -19,7 +19,7 @@ export default function Home(){
    .finally(()=>{ if(vivo) setCargando(false); });
    return ()=>{vivo=false;};
  },[session?.user?.id]);
- async function entrar(e:React.FormEvent){e.preventDefault(); const r=await signIn("credentials",{email,password,redirect:false}); if(r?.error) setError("Email o contraseña incorrectos.");}
+ async function entrar(e:React.FormEvent){e.preventDefault(); const r=await signIn("credentials",{username:email,password,redirect:false}); if(r?.error) setError("Usuario o contraseña incorrectos.");}
  function salir(){signOut({redirect:false});}
  async function llamar(url:string,method:string,body:unknown):Promise<TicketApi|null>{
    const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -57,13 +57,13 @@ export default function Home(){
    <section className="lg:col-span-5 lg:col-start-2 lg:pt-24">
     <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">01 — TicketLab</p>
     <h1 className="animate-mask mt-6 font-display text-7xl leading-[.95] lg:text-8xl">Inicia sesión</h1>
-    <p className="animate-peripheral mt-8 max-w-md text-body text-muted-foreground">Login real con Auth.js. Roles guardados en PostgreSQL. Demo técnico/cliente con contraseña <strong>demo1234</strong>. Admin solo Adrián con GitHub.</p>
+    <p className="animate-peripheral mt-8 max-w-md text-body text-muted-foreground">Login real con Auth.js. Roles guardados en PostgreSQL. Demo técnico/cliente con contraseña <strong>demo1234</strong>. Admin solo Adrián, con GitHub o con su usuario adelmor7.</p>
     <p className="animate-peripheral mt-10 font-mono text-caption uppercase tracking-widest text-muted-foreground">02 — Soporte / 03 — Roles / 04 — PostgreSQL</p>
    </section>
    <section className="animate-cta lg:col-span-5 lg:col-start-8 lg:translate-y-16">
-    <form onSubmit={entrar} className="card grid gap-4 border p-6"><div><label className="label font-mono uppercase" htmlFor="email">01 Email</label><input id="email" type="email" value={email} onChange={e=>setEmail(e.target.value)} className="input" required/></div><div><label className="label font-mono uppercase" htmlFor="password">02 Contraseña</label><input id="password" type="password" value={password} onChange={e=>setPassword(e.target.value)} className="input" required/></div>{error&&<p role="alert" className="font-semibold text-destructive">{error}</p>}<button className="btn-primary transition-transform hover:-translate-y-0.5">Entrar</button></form>
+    <form onSubmit={entrar} className="card grid gap-4 border p-6"><div><label className="label font-mono uppercase" htmlFor="email">01 Usuario</label><input id="email" type="text" autoComplete="username" placeholder="Ej.: adelmor7" value={email} onChange={e=>setEmail(e.target.value)} className="input" required/></div><div><label className="label font-mono uppercase" htmlFor="password">02 Contraseña</label><input id="password" type="password" value={password} onChange={e=>setPassword(e.target.value)} className="input" required/></div>{error&&<p role="alert" className="font-semibold text-destructive">{error}</p>}<button className="btn-primary transition-transform hover:-translate-y-0.5">Entrar</button></form>
     <button onClick={()=>signIn("github")} className="btn-ghost mt-4 w-full cursor-pointer font-mono uppercase">03 Entrar como admin con GitHub</button>
-    <div className="mt-4 grid gap-2">{usuariosDemo.map((u,i)=><button key={u.id} onClick={()=>setEmail(u.email)} className="card cursor-pointer border p-4 text-left"><span className="font-mono text-caption text-primary">0{i+1}</span> <strong>{u.nombre}</strong><span className="block text-caption text-muted-foreground">{u.email} · {u.rol}</span></button>)}</div>
+    <div className="mt-4 grid gap-2">{usuariosDemo.map((u,i)=><button key={u.id} onClick={()=>setEmail(u.usuario||u.email)} className="card cursor-pointer border p-4 text-left"><span className="font-mono text-caption text-primary">0{i+1}</span> <strong>{u.nombre}</strong><span className="block text-caption text-muted-foreground">{u.usuario||u.email} · {u.rol}</span></button>)}</div>
    </section>
   </div>
  </main>;
@@ -73,6 +73,10 @@ export default function Home(){
   {aviso&&<p role="status" className="mt-4 rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
   {errorApi&&<p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{errorApi}</p>}
   {cargando&&<p role="status" className="mt-4 font-mono text-caption uppercase tracking-widest text-muted-foreground">Cargando incidencias desde PostgreSQL…</p>}
+  {user.rol==="admin"&&<form className="card mt-6 grid gap-3 p-5" onSubmit={async e=>{e.preventDefault(); if(claveAdmin.length<10){setErrorApi("La contraseña de adelmor7 debe tener al menos 10 caracteres.");return;} setGuardando(true); setErrorApi(""); try{ await llamar("/api/admin/credentials","POST",{password:claveAdmin}); setClaveAdmin(""); setAviso("Contraseña privada de adelmor7 guardada. Ya puedes entrar con ese usuario."); }catch(err){ fallo(err); } finally{ setGuardando(false); }}}>
+   <div><label className="label" htmlFor="clave-admin">Contraseña privada de adelmor7 (admin)</label><input id="clave-admin" type="password" autoComplete="new-password" value={claveAdmin} onChange={e=>setClaveAdmin(e.target.value)} placeholder="Mínimo 10 caracteres, solo la sabes tú" className="input"/></div>
+   <button disabled={guardando} className="btn-ghost cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">{guardando?"Guardando…":"Guardar contraseña de adelmor7"}</button>
+  </form>}
   <div className="mt-6"><label className="label" htmlFor="buscar">Buscar incidencias</label><input id="buscar" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Título, cliente, categoría, técnico o número…" className="input"/></div>
   <form onSubmit={crear} className="card mt-8 grid gap-4 p-5 sm:grid-cols-2">
    <div className="sm:col-span-2"><label className="label" htmlFor="titulo">Nueva incidencia</label><input id="titulo" value={titulo} onChange={e=>setTitulo(e.target.value)} placeholder="Ej.: No puedo acceder a mi cuenta" className="input"/></div>
