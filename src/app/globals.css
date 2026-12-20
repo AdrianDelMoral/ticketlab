@@ -70,3 +70,6 @@ body { @apply bg-background text-foreground font-sans antialiased; }
 .animate-cta { animation: fade-up 320ms var(--ease-out-expo) 180ms both; }
 .animate-peripheral { animation: fade-up 320ms var(--ease-out-expo) 300ms both; }
 @media (prefers-reduced-motion: reduce) { .animate-mask,.animate-cta,.animate-peripheral { animation: none; } }
+
+button, select, [role="button"] { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
