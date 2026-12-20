@@ -48,8 +48,8 @@ const edadesDemo = { "seed-ticket-1": 72, "seed-ticket-2": 10, "seed-ticket-3": 
 for (const [id,title,description,status,priority,categoria,creatorId,assigneeId] of demo)
   await prisma.ticket.upsert({
     where:{id},
-    update:{title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId,createdAt:haceHoras(edadesDemo[id] ?? 1)},
-    create:{id,title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId,createdAt:haceHoras(edadesDemo[id] ?? 1)},
+    update:{title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId,createdAt:haceHoras(edadesDemo[id] ?? 1),...(status==="RESUELTA"?{resolvedAt:haceHoras(90)}:{})},
+    create:{id,title,description,status,priority,categoryId:categorias[categoria].id,creatorId,assigneeId,createdAt:haceHoras(edadesDemo[id] ?? 1),...(status==="RESUELTA"?{resolvedAt:haceHoras(90)}:{})},
   });
 const comentarios = [
  ["seed-comment-1","seed-ticket-2","u-tecnico","Estoy revisando la cola de impresión y el cable de red de la impresora."],
@@ -82,4 +82,14 @@ for (const [id,userId,type,text,ticketId,horas] of notificaciones)
     where:{id}, update:{},
     create:{id,userId,type,text,ticketId,createdAt:haceHoras(horas)},
   });
+// Envío demo idempotente: router enviado para la incidencia #2.
+await prisma.shipment.upsert({
+  where:{id:"seed-shipment-1"}, update:{},
+  create:{id:"seed-shipment-1",type:"ROUTER",status:"ENVIADO",tracking:"DEMO-ROUTER-001",note:"Router de sustitución para la planta baja.",ticketId:"seed-ticket-2",authorId:"u-tecnico",shippedAt:haceHoras(5),createdAt:haceHoras(6)},
+});
+await prisma.activity.upsert({
+  where:{id:"seed-activity-envio-1"},
+  update:{type:"ENVIO",description:"Sara registró un envío de router (Enviado) · seguimiento DEMO-ROUTER-001",authorId:"u-tecnico",ticketId:"seed-ticket-2",createdAt:haceHoras(5)},
+  create:{id:"seed-activity-envio-1",type:"ENVIO",description:"Sara registró un envío de router (Enviado) · seguimiento DEMO-ROUTER-001",authorId:"u-tecnico",ticketId:"seed-ticket-2",createdAt:haceHoras(5)},
+});
 await prisma.$disconnect();

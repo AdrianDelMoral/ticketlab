@@ -40,6 +40,7 @@ model User {
   activities      Activity[]
   notifications   Notification[]
   replyTemplates  ReplyTemplate[]
+  shipments       Shipment[]
 }
 
 model Category {
@@ -64,6 +65,9 @@ model Ticket {
   comments    Comment[]
   activities  Activity[]
   notifications Notification[]
+  shipments   Shipment[]
+  resolvedAt  DateTime?
+  reopenCount Int       @default(0)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 }
@@ -115,4 +119,41 @@ model ReplyTemplate {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+enum ShipmentType {
+  ROUTER
+  MANDO
+  DECODIFICADOR
+  SIM
+  OTRO
+}
+
+enum ShipmentStatus {
+  PREPARANDO
+  ENVIADO
+  EN_REPARTO
+  ENTREGADO
+  DEVUELTO
+}
+
+// Envío de equipo asociado a una incidencia (router, mando,
+// decodificador, SIM...). Lo registra personal de soporte; el cliente
+// solo lo ve en sus incidencias.
+model Shipment {
+  id         String         @id @default(cuid())
+  type       ShipmentType
+  status     ShipmentStatus @default(PREPARANDO)
+  tracking   String?
+  note       String?
+  ticketId   String
+  ticket     Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId   String
+  author     User           @relation(fields: [authorId], references: [id])
+  shippedAt  DateTime?
+  deliveredAt DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@index([ticketId])
 }
