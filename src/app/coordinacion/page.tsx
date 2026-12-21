@@ -74,17 +74,17 @@ function DetalleAgenteModal({ agente, onCerrar }: { agente: AgenteCoordinacion; 
   }, [onCerrar]);
   const a = agente;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="presentation">
+    <div className="modal-overlay" role="presentation">
       <button type="button" aria-label="Cerrar detalle del agente" onClick={onCerrar}
         className="absolute inset-0 cursor-pointer bg-background/80 backdrop-blur-sm" />
       <section role="dialog" aria-modal="true" aria-labelledby="modal-agente-titulo"
-        className="card relative flex max-h-[96dvh] w-full max-w-2xl flex-col overflow-hidden sm:max-h-[92dvh]">
-        <header className="flex items-start gap-3 border-b border-border p-5">
+        className="modal-panel">
+        <header className="modal-cabecera">
           <div className="min-w-0 flex-1">
             <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">
               Agente · {a.usuario ?? "sin usuario"} · {a.rol}
             </p>
-            <h2 id="modal-agente-titulo" className="mt-1 font-display text-3xl leading-tight">{a.nombre}</h2>
+            <h2 id="modal-agente-titulo" className="mt-1 font-display text-3xl leading-tight sm:text-4xl">{a.nombre}</h2>
             <p className="mt-1 font-mono text-caption uppercase tracking-widest text-muted-foreground">
               Última actividad {fecha(a.ultimaActividad)}
             </p>
@@ -94,8 +94,8 @@ function DetalleAgenteModal({ agente, onCerrar }: { agente: AgenteCoordinacion; 
             <span aria-hidden="true">✕</span> Cerrar
           </button>
         </header>
-        <div className="grid gap-5 overflow-y-auto p-5">
-          <div className="grid grid-cols-3 gap-3">
+        <div className="modal-cuerpo">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-6">
             <Metrica etiqueta="Gestiones" valor={a.gestiones} />
             <Metrica etiqueta="Activas" valor={a.activas} />
             <Metrica etiqueta="Resueltas" valor={a.resueltas} />
@@ -109,7 +109,7 @@ function DetalleAgenteModal({ agente, onCerrar }: { agente: AgenteCoordinacion; 
             <Metrica etiqueta="Rellamadas" valor={a.rellamadasPendientes} />
             <Metrica etiqueta="Duración media" valor={duracionLlamada(a)} />
           </div>
-          <p className="border-t border-border pt-3 font-mono text-caption uppercase tracking-widest text-muted-foreground">
+          <p className="border-t border-border pt-5 font-mono text-caption uppercase tracking-widest text-muted-foreground">
             {plural(a.comentarios, "comentario")} · {plural(a.cambiosEstado, "cambio de estado", "cambios de estado")} ·{" "}
             {plural(a.asignaciones, "asignación", "asignaciones")} · {plural(a.reaperturasRealizadas, "reapertura hecha", "reaperturas hechas")} ·{" "}
             {plural(a.enviosGestionados, "envío gestionado", "envíos gestionados")} ·{" "}
