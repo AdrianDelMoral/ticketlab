@@ -497,7 +497,7 @@ export default function Home() {
                 ))}
                 {usuariosAdmin.length === 0 && <li className="text-muted-foreground">Ningún usuario coincide con la búsqueda.</li>}
               </ul>
-              <ControlesPaginacion pagination={usuariosPagination} sustantivo="usuarios"
+              <ControlesPaginacion pagination={usuariosPagination} sustantivo="usuario"
                 onPagina={setPaginaUsuarios}
                 onTamano={(n) => { setTamanoUsuarios(n); setPaginaUsuarios(1); }} />
             </section>
@@ -706,7 +706,7 @@ export default function Home() {
               </section>
             )}
 
-            <ControlesPaginacion pagination={paginacionVisible} sustantivo="averías"
+            <ControlesPaginacion pagination={paginacionVisible} sustantivo="avería"
               cargando={cargandoLista}
               onPagina={setPagina}
               onTamano={(n) => { setTamano(n); setPagina(1); }} />
