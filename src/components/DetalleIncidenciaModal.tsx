@@ -126,19 +126,19 @@ export default function DetalleIncidenciaModal({
   const historialVisible = eventosVisibles(t.actividades ?? [], user.rol).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6"
+    <div className="modal-overlay"
       role="presentation">
       <button type="button" aria-label="Cerrar detalle de la avería" onClick={onCerrar}
         className="absolute inset-0 cursor-pointer bg-background/80 backdrop-blur-sm" />
       <section role="dialog" aria-modal="true"
         aria-labelledby="modal-averia-titulo"
-        className="card relative flex max-h-[96dvh] w-full max-w-3xl flex-col overflow-hidden sm:max-h-[92dvh]">
-        <header className="flex items-start gap-3 border-b border-border p-5">
+        className="modal-panel">
+        <header className="modal-cabecera">
           <div className="min-w-0 flex-1">
             <p className="font-mono text-caption uppercase tracking-[.3em] text-primary">
               Avería {numeroIncidencia(resumen.id)} · {resumen.categoria}
             </p>
-            <h2 id="modal-averia-titulo" className="mt-1 font-display text-3xl leading-tight">
+            <h2 id="modal-averia-titulo" className="mt-1 font-display text-3xl leading-tight sm:text-4xl">
               {resumen.titulo}
             </h2>
           </div>
@@ -148,7 +148,7 @@ export default function DetalleIncidenciaModal({
           </button>
         </header>
 
-        <div className="grid gap-5 overflow-y-auto p-5">
+        <div className="modal-cuerpo">
           {aviso && <p role="status" className="rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
           {error && <p role="alert" className="rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
           {!ticket && !error && (
@@ -164,8 +164,8 @@ export default function DetalleIncidenciaModal({
           )}
           {ticket && (
             <>
-              {t.descripcion && <p className="text-body text-muted-foreground">{t.descripcion}</p>}
-              <div className="flex flex-wrap items-center gap-2">
+              {t.descripcion && <p className="max-w-5xl text-body text-muted-foreground">{t.descripcion}</p>}
+              <div className="flex flex-wrap items-center gap-2 [&_.pill]:whitespace-nowrap">
                 <span className={`pill ${t.estado === "Resuelta" ? "bg-success-soft text-success" : t.estado === "En curso" ? "bg-info-soft text-info" : "bg-warning-soft text-warning"}`}>{t.estado}</span>
                 <span className={`pill ${t.prioridad === "Alta" ? "bg-destructive-soft text-destructive" : t.prioridad === "Media" ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"}`}>Prioridad {t.prioridad}</span>
                 {sla && (
@@ -180,7 +180,7 @@ export default function DetalleIncidenciaModal({
                   <span className="pill bg-warning-soft text-warning">Reabierta {plural(t.reaperturas ?? 0, "vez", "veces")}</span>
                 )}
               </div>
-              <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 sm:grid-cols-3 xl:grid-cols-6">
                 {[
                   ["Cliente", t.cliente], ["Asignado a", t.tecnico],
                   ["Categoría", t.categoria], ["Creada", fecha(t.creadaEn)],
@@ -189,13 +189,13 @@ export default function DetalleIncidenciaModal({
                 ].map(([k, v]) => (
                   <div key={k}>
                     <dt className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground">{k}</dt>
-                    <dd className="font-semibold">{v}</dd>
+                    <dd className="break-words font-semibold">{v}</dd>
                   </div>
                 ))}
               </dl>
-              {sla && <p className="text-sm text-muted-foreground">{sla.texto}</p>}
+              {sla && <p className="rounded-control border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">{sla.texto}</p>}
 
-              <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center gap-4 border-t border-border pt-5">
                 {puedeCambiarEstado(user.rol) && t.apiId && (
                   <span className="inline-flex items-center gap-2">
                     <label className="whitespace-nowrap font-mono text-caption uppercase tracking-widest text-muted-foreground" htmlFor="modal-estado">Estado</label>
@@ -253,7 +253,7 @@ export default function DetalleIncidenciaModal({
               </div>
 
               {t.estado === "Resuelta" && t.apiId && (
-                <section className="grid gap-3 border-t border-border pt-4" aria-label="Reabrir avería">
+                <section className="grid gap-3 border-t border-border pt-5" aria-label="Reabrir avería">
                   <h3 className="font-mono text-caption uppercase tracking-widest text-primary">Reabrir si se cerró mal</h3>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
@@ -285,14 +285,15 @@ export default function DetalleIncidenciaModal({
                 </section>
               )}
 
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Envíos de equipos">
+              <div className={`grid items-start gap-7 ${user.rol !== "cliente" && t.apiId ? "xl:grid-cols-2" : ""}`}>
+              <section className="grid min-w-0 gap-3 border-t border-border pt-5" aria-label="Envíos de equipos">
                 <h3 className="font-mono text-caption uppercase tracking-widest text-primary">Envíos de equipos</h3>
                 {(t.envios ?? []).length === 0 && <p className="text-muted-foreground">No hay envíos registrados.</p>}
                 {(t.envios ?? []).map((e) => (
                   <div key={e.id} className="flex flex-wrap items-center gap-2">
                     <span className="pill bg-accent-soft text-accent">{etiquetaTipoEnvio(e.tipo)}</span>
                     <span className={`pill ${e.estado === "ENTREGADO" ? "bg-success-soft text-success" : e.estado === "DEVUELTO" ? "bg-destructive-soft text-destructive" : "bg-info-soft text-info"}`}>{etiquetaEstadoEnvio(e.estado)}</span>
-                    <span className="min-w-48 flex-1 text-sm">
+                    <span className="min-w-0 flex-1 basis-48 text-sm">
                       {e.seguimiento ? <>Seguimiento <strong>{e.seguimiento}</strong>. </> : null}
                       {e.nota ?? ""}
                       <span className="block font-mono text-caption text-muted-foreground">Registrado por {e.autor} · {fecha(e.fecha)}</span>
@@ -314,7 +315,7 @@ export default function DetalleIncidenciaModal({
               </section>
 
               {user.rol !== "cliente" && t.apiId && (
-                <section className="grid gap-3 border-t border-border pt-4" aria-label="Llamadas vinculadas">
+                <section className="grid min-w-0 gap-3 border-t border-border pt-5" aria-label="Llamadas vinculadas">
                   <h3 className="font-mono text-caption uppercase tracking-widest text-primary">
                     Llamadas vinculadas{llamadasTotal > 0 ? ` · ${llamadasTotal}` : ""}
                   </h3>
@@ -346,7 +347,10 @@ export default function DetalleIncidenciaModal({
                 </section>
               )}
 
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Comentarios">
+              </div>
+
+              <div className="grid items-start gap-7 xl:grid-cols-2">
+              <section className="grid min-w-0 gap-3 border-t border-border pt-5" aria-label="Comentarios">
                 <h3 className="font-mono text-caption uppercase tracking-widest text-primary">
                   Comentarios{(t.comentariosTotal ?? t.comentarios.length) > 0 ? ` · ${t.comentariosTotal ?? t.comentarios.length}` : ""}
                 </h3>
@@ -385,7 +389,7 @@ export default function DetalleIncidenciaModal({
                     });
                   }}>
                     <input value={comentario} onChange={(e) => setComentario(e.target.value)}
-                      placeholder="Añadir comentario…" className="input" aria-label="Nuevo comentario" />
+                      placeholder="Añadir comentario…" className="input min-w-0" aria-label="Nuevo comentario" />
                     <button disabled={!!guardando}
                       className="btn-ghost inline-flex shrink-0 cursor-pointer items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
                       {guardando === "comentar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Enviando" /> Enviando…</> : "Comentar"}
@@ -394,7 +398,7 @@ export default function DetalleIncidenciaModal({
                 )}
               </section>
 
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Historial de la avería">
+              <section className="grid min-w-0 gap-3 border-t border-border pt-5" aria-label="Historial de la avería">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-mono text-caption uppercase tracking-widest text-primary">Historial</h3>
                   <span className="inline-flex items-center gap-2">
@@ -440,6 +444,7 @@ export default function DetalleIncidenciaModal({
                   </button>
                 )}
               </section>
+              </div>
             </>
           )}
         </div>
