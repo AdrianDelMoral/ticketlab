@@ -330,6 +330,34 @@ describe("popup Ver y listados sin historial de entrada", () => {
     expect(modal).toContain('user.rol !== "cliente" && <option value="LLAMADA">');
   });
 
+  it("popup Ver grande en PC, con bordes y aire interior", () => {
+    // Petición de Adrian (2026-12-22): el recuadro se veía pequeño
+    // para tanta información y casi sin bordes laterales/superior.
+    const css = leer("src/app/globals.css");
+    const modal = leer("src/components/DetalleIncidenciaModal.tsx");
+    const coord = leer("src/app/coordinacion/page.tsx");
+    // Panel compartido: ancho de PC, margen exterior y borde presente.
+    expect(css).toContain(".modal-panel");
+    expect(css).toContain("max-w-[min(72rem,94vw)]");
+    expect(css).toContain("border-2 border-foreground/60");
+    expect(css).toContain("lg:max-h-[calc(100dvh-4rem)]");
+    expect(css).toContain("scrollbar-gutter: stable");
+    expect(css).toContain("sm:px-8");
+    // Ambos popups usan el mismo panel; ya no el ancho pequeño.
+    for (const fuente of [modal, coord]) {
+      expect(fuente).toContain('className="modal-overlay"');
+      expect(fuente).toContain('className="modal-panel"');
+      expect(fuente).toContain('className="modal-cabecera"');
+      expect(fuente).toContain('className="modal-cuerpo"');
+      expect(fuente).not.toContain("max-w-3xl");
+      expect(fuente).not.toContain("max-w-2xl flex-col");
+    }
+    // El ancho se aprovecha: secciones en dos columnas en PC.
+    expect(modal).toContain("xl:grid-cols-6");
+    expect(modal.match(/xl:grid-cols-2/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(coord).toContain("lg:grid-cols-6");
+  });
+
   it("tablas de coordinación y llamadas encajan en PC sin scroll horizontal", () => {
     // Regresión: min-w-[820px] + layout automático + nowrap desbordaba
     // el contenedor en PC y dejaba Ver/incidencia fuera de pantalla.
