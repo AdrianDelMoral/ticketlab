@@ -60,6 +60,20 @@ body { @apply bg-background text-foreground font-sans antialiased; }
   .btn-primary { @apply cursor-pointer rounded-control bg-primary px-5 py-3 font-semibold text-primary-foreground transition duration-(--duration-normal) ease-out-expo hover:bg-primary-hover focus:outline-none focus:ring-4 focus:ring-ring/25 disabled:opacity-50; }
   .btn-ghost { @apply cursor-pointer rounded-control bg-card px-4 py-2.5 font-semibold text-foreground shadow-card ring-1 ring-border transition duration-(--duration-normal) ease-out-expo hover:ring-primary/40; }
   .pill { @apply rounded-full px-3 py-1 text-xs font-bold; }
+  /* Popup «Ver» grande en PC: aprovecha la pantalla con margen
+     exterior visible, borde presente y aire interior generoso.
+     El gutter de scroll evita que el contenido parezca pegado al
+     borde derecho. En móvil casi pantalla completa, con un respiro. */
+  .modal-overlay { @apply fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 lg:p-8; }
+  .modal-panel {
+    @apply relative flex max-h-[calc(100dvh-1rem)] w-full max-w-[min(72rem,94vw)] flex-col overflow-hidden rounded-card border-2 border-foreground/60 bg-card text-card-foreground sm:max-h-[calc(100dvh-2.5rem)] lg:max-h-[calc(100dvh-4rem)];
+    box-shadow: 10px 10px 0 0 var(--color-border);
+  }
+  .modal-cabecera { @apply flex items-start gap-4 border-b-2 border-border px-5 py-5 sm:px-8 sm:py-6; }
+  .modal-cuerpo {
+    @apply grid gap-6 overflow-y-auto px-5 py-6 sm:gap-7 sm:px-8 sm:py-7;
+    scrollbar-gutter: stable;
+  }
 }
 
 @theme { --font-display: "Instrument Serif", "DM Serif Display", Georgia, serif; --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
