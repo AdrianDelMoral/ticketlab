@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getPrisma, hasDatabase } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { validarNuevoTicket, validarPatchTicket } from "@/lib/api-tickets";
-import { ticketInclude, usuarioPublicoSelect } from "@/lib/ticket-include";
+import { usuarioPublicoSelect } from "@/lib/ticket-include";
 import { cargarDetalle } from "@/lib/ticket-detalle";
 import { leerPaginacion, metaPaginacion } from "@/lib/paginacion";
 import { leerFiltrosIncidencias, ordenIncidencias, whereIncidencias } from "@/lib/listados";
@@ -39,6 +39,38 @@ export async function GET(req: Request) {
 
   const total = await prisma.ticket.count({ where });
   const pagination = metaPaginacion(page, pageSize, total);
+  // Carga progresiva: las tandas siguientes piden ?resumen=0 y solo
+  // viaja la página de filas; métricas, categorías y estadísticas por
+  // agente (lo pesado) se calculan una vez, en la primera tanda.
+  const conResumen = params.get("resumen") !== "0";
+  if (!conResumen) {
+    const tickets = await prisma.ticket.findMany({
+      where,
+      select: {
+        id: true, number: true, title: true, status: true, priority: true,
+        creatorId: true, assigneeId: true, createdAt: true, resolvedAt: true,
+        reopenCount: true,
+        creator: usuarioPublicoSelect,
+        assignee: usuarioPublicoSelect,
+        category: { select: { id: true, name: true } },
+        shipments: {
+          where: { status: { in: ["PREPARANDO", "ENVIADO", "EN_REPARTO"] } },
+          select: {
+            id: true, type: true, status: true, tracking: true, note: true,
+            createdAt: true, shippedAt: true, deliveredAt: true, authorId: true,
+            author: usuarioPublicoSelect,
+          },
+          orderBy: { createdAt: "asc" },
+          take: 5,
+        },
+        _count: { select: { comments: true, activities: true } },
+      },
+      orderBy: ordenIncidencias(filtros.orden),
+      skip: (pagination.page - 1) * pageSize,
+      take: pageSize,
+    });
+    return NextResponse.json({ source: "postgresql", tickets, pagination });
+  }
 
   const [tickets, categorias, totalGlobal, abiertas, enCurso, resueltas, altas, fueraSla, resueltasDetalle] =
     await Promise.all([
@@ -194,14 +226,15 @@ export async function POST(req: Request) {
       priority: v.datos.priority, creatorId: session.user.id!, categoryId: category.id,
       activities: { create: { type: "CREADA", description: `${session.user.name ?? "Alguien"} creó la incidencia`, authorId: session.user.id! } },
     },
-    include: ticketInclude,
+    select: { id: true, number: true, title: true },
   });
   const responsables = await prisma.user.findMany({
     where: { role: { in: ["COORDINADOR", "ADMIN"] } }, select: { id: true },
   });
   await notificar(prisma, responsables.map((u: { id: string }) => u.id), session.user.id!,
     "NUEVA", textoNueva(session.user.name ?? "Alguien", creada.number, creada.title), creada.id);
-  return NextResponse.json(creada, { status: 201 });
+  const detalle = await cargarDetalle(prisma, creada.id, rolDe(session));
+  return NextResponse.json(detalle, { status: 201 });
 }
 
 export async function PATCH(req: Request) {
