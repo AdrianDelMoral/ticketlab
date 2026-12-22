@@ -226,6 +226,11 @@ para los ejemplos actuales:
   en el seleccionado), registrar
   llamada y borrar en rojo viven dentro del menú «···», según el
   rol de cada persona; en tarjetas, Ver + «···» en el pie.
+- **Confirmación antes de borrar**: borrar una avería nunca es
+  solo pulsar; desde el menú, el popup Ver o el detalle sale antes
+  un popup propio con aviso (número, título, qué se pierde y que
+  no se puede deshacer), foco inicial en Cancelar y cierre con
+  Esc o clic en el fondo. Solo al confirmar se llama a la API.
 - **Vista tabla compacta o tarjetas/lista** en dashboard,
   coordinación y llamadas; tabla por defecto para volumen y
   preferencia recordada en el navegador. Barra de herramientas fija
