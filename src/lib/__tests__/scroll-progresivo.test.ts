@@ -156,7 +156,8 @@ describe("carga progresiva al hacer scroll", () => {
     expect(dashboard).toContain('className="btn-primary h-9');
     expect(dashboard).not.toContain("aria-label={`Estado de la avería");
     expect(dashboard).not.toContain("title=\"Borrar incidencia\"");
-    expect(dashboard).toContain("window.confirm");
+    expect(dashboard).not.toContain("window.confirm");
+    expect(dashboard).toContain("ConfirmarBorradoAveria");
     // Botón tres puntos accesible, no «Más opciones» de texto.
     expect(listados).toContain("export function MenuMasOpciones");
     expect(listados).toContain('aria-haspopup="menu"');
