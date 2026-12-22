@@ -1,10 +1,11 @@
 "use client";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import type { Ticket, User } from "@/lib/model";
-import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
+import { estadoHaciaApi, ticketDesdeApi, type ActividadApi, type ComentarioApi, type TicketApi } from "@/lib/api-tickets";
+import { TANDA_DETALLE, acumularSinDuplicados, fusionarCronologico } from "@/lib/scroll-progresivo";
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { infoSla } from "@/lib/ticket-utils";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
@@ -14,11 +15,10 @@ import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, et
 import type { RegistroLlamada } from "@/lib/model";
 import { llamadaDesdeApi, type LlamadaApi } from "@/lib/llamadas";
 import { ListaLlamadas } from "@/components/LlamadasUI";
-import { SelectorAsignable } from "@/components/ListadosUI";
+import { FilasCargando, SelectorAsignable, SentinelCarga } from "@/components/ListadosUI";
 import { eventosVisibles } from "@/lib/ticket-detalle";
 import { numeroIncidencia, plural } from "@/lib/paginacion";
 
-interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 const fecha = (iso?: string) =>
   iso ? new Date(iso).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
@@ -30,7 +30,6 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
     ? { id: session.user.id || "", nombre: session.user.name || "", email: session.user.email || "", rol: rolDesdeApi((session.user as { role?: string }).role) }
     : null;
   const [ticket, setTicket] = useState<Ticket | null>(null);
-  const [asignables, setAsignables] = useState<Asignable[]>([]);
   const [comentario, setComentario] = useState("");
   const [aviso, setAviso] = useState("");
   const [error, setError] = useState("");
@@ -46,26 +45,26 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [llamadas, setLlamadas] = useState<RegistroLlamada[] | null>(null);
   const [llamadasTotal, setLlamadasTotal] = useState(0);
   const [llamadasPagina, setLlamadasPagina] = useState(1);
-  const [limiteComentarios, setLimiteComentarios] = useState(50);
-  const [limiteHistorico, setLimiteHistorico] = useState(50);
+  const [paginaComentarios, setPaginaComentarios] = useState(1);
+  const [paginaHistorico, setPaginaHistorico] = useState(1);
+  const [cargandoTanda, setCargandoTanda] = useState("");
+  const tandaRef = useRef("");
 
   useEffect(() => {
     if (!session?.user) return;
     let vivo = true;
-    fetch(`/api/tickets/${id}?comentarios=50&historico=50`)
+    fetch(`/api/tickets/${id}`)
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "No se pudo cargar la incidencia."); return d as TicketApi; })
       .then((d) => { if (vivo) setTicket(ticketDesdeApi(d)); })
       .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar la incidencia."); });
     if (rolDesdeApi((session.user as { role?: string }).role) !== "cliente") {
-      fetch(`/api/calls?ticketId=${encodeURIComponent(id)}&page=1&pageSize=10`)
+      fetch(`/api/calls?ticketId=${encodeURIComponent(id)}&page=1&pageSize=${TANDA_DETALLE}&resumen=0`)
         .then(async (r) => (r.ok ? r.json() : null))
         .then((d) => { if (vivo && d) { setLlamadas((d.calls as LlamadaApi[]).map(llamadaDesdeApi)); setLlamadasTotal(d.pagination?.total ?? (d.calls as unknown[]).length); } })
         .catch(() => {});
     }
-    fetch("/api/users/assignable")
-      .then(async (r) => (r.ok ? r.json() : null))
-      .then((d) => { if (vivo && d) setAsignables(d.users as Asignable[]); })
-      .catch(() => {});
+    // Sin cargar asignables de entrada: el selector busca en servidor
+    // solo cuando se abre.
     return () => { vivo = false; };
   }, [id, session?.user?.id]);
 
@@ -75,6 +74,65 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
     if (!r.ok) throw new Error(d.error || "La API devolvió un error.");
     return method === "DELETE" ? null : (d as TicketApi);
   }
+  const aplicarTicket = (r: TicketApi) => {
+    const nuevo = ticketDesdeApi(r);
+    setTicket((prev) => prev ? {
+      ...nuevo,
+      comentarios: fusionarCronologico(prev.comentarios, nuevo.comentarios, (c) => c.id, (c) => c.fecha),
+      actividades: fusionarCronologico(prev.actividades ?? [], nuevo.actividades ?? [], (a) => a.id, (a) => a.fecha),
+    } : nuevo);
+  };
+
+  const cargarTanda = async (tipo: "comentarios" | "historial" | "llamadas") => {
+    if (tandaRef.current) return;
+    tandaRef.current = tipo;
+    setCargandoTanda(tipo);
+    try {
+      if (tipo === "llamadas") {
+        const siguiente = llamadasPagina + 1;
+        const r = await fetch(`/api/calls?ticketId=${encodeURIComponent(id)}&page=${siguiente}&pageSize=${TANDA_DETALLE}&resumen=0`);
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "No se pudieron cargar más llamadas.");
+        setLlamadas((prev) => acumularSinDuplicados(prev ?? [], (d.calls as LlamadaApi[]).map(llamadaDesdeApi), (l) => l.id));
+        setLlamadasTotal(d.pagination?.total ?? llamadasTotal);
+        setLlamadasPagina(siguiente);
+        return;
+      }
+      const pagina = (tipo === "comentarios" ? paginaComentarios : paginaHistorico) + 1;
+      const r = await fetch(`/api/tickets/${id}/detalle?tipo=${tipo}&pagina=${pagina}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudo cargar la siguiente tanda.");
+      if (tipo === "comentarios") {
+        const nuevos = (d.items as ComentarioApi[]).map((c) => ({
+          id: c.id, ticketId: ticket?.id ?? 0, autor: c.author.name,
+          autorId: c.authorId ?? c.author.id, texto: c.body, fecha: c.createdAt,
+        }));
+        setTicket((prev) => prev ? {
+          ...prev,
+          comentarios: fusionarCronologico(prev.comentarios, nuevos, (c) => c.id, (c) => c.fecha),
+          comentariosTotal: d.total,
+        } : prev);
+        setPaginaComentarios(pagina);
+      } else {
+        const nuevos = (d.items as ActividadApi[]).map((a) => ({
+          id: a.id, tipo: a.type, descripcion: a.description,
+          autor: a.author?.name ?? "Sistema", autorId: a.authorId ?? a.author?.id ?? null, fecha: a.createdAt,
+        }));
+        setTicket((prev) => prev ? {
+          ...prev,
+          actividades: fusionarCronologico(prev.actividades ?? [], nuevos, (a) => a.id, (a) => a.fecha),
+          actividadesTotal: d.total,
+        } : prev);
+        setPaginaHistorico(pagina);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo cargar la siguiente tanda.");
+    } finally {
+      tandaRef.current = "";
+      setCargandoTanda("");
+    }
+  };
+
   async function accion(nombre: string, fn: () => Promise<void>) {
     if (guardando) return;
     setGuardando(true); setAccion(nombre); setError("");
@@ -83,36 +141,35 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   }
   const cambiarEstado = (estado: Ticket["estado"]) => ticket && accion("estado", async () => {
     const r = await llamar("/api/tickets", "PATCH", { id: ticket.apiId, status: estadoHaciaApi(estado), assigneeId: user?.id || undefined });
-    if (r) setTicket(ticketDesdeApi(r));
+    if (r) aplicarTicket(r);
     setAviso(`Incidencia #${ticket.id} ahora está ${estado}.`);
   });
-  const asignar = (assigneeId: string | null) => ticket && accion("asignar", async () => {
-    const persona = asignables.find((a) => a.id === assigneeId);
+  const asignar = (assigneeId: string | null, persona?: { nombre: string }) => ticket && accion("asignar", async () => {
     const r = await llamar("/api/tickets", "PATCH", { id: ticket.apiId, assigneeId });
-    if (r) setTicket(ticketDesdeApi(r));
+    if (r) aplicarTicket(r);
     setAviso(assigneeId ? `Incidencia #${ticket.id} asignada a ${persona?.nombre}.` : `Incidencia #${ticket.id} sin asignar.`);
   });
   const comentar = () => ticket && comentario.trim() && accion("comentar", async () => {
     const r = await llamar(`/api/tickets/${ticket.apiId}/comments`, "POST", { body: comentario.trim() });
-    if (r) setTicket(ticketDesdeApi(r));
+    if (r) aplicarTicket(r);
     setComentario("");
     setAviso(`Comentario añadido a #${ticket.id}.`);
   });
   const reabrir = () => ticket && accion("reabrir", async () => {
     const r = await llamar(`/api/tickets/${ticket.apiId}/reopen`, "POST", { motivo: motivoReapertura, detalle: detalleReapertura.trim() });
-    if (r) setTicket(ticketDesdeApi(r));
+    if (r) aplicarTicket(r);
     setDetalleReapertura("");
     setAviso(`Incidencia #${ticket.id} reabierta. Queda registrado el motivo en el histórico.`);
   });
   const crearEnvio = () => ticket && accion("crear-envio", async () => {
     const r = await llamar(`/api/tickets/${ticket.apiId}/shipments`, "POST", { type: tipoEnvio, status: estadoEnvio, tracking: seguimiento.trim(), note: notaEnvio.trim() });
-    if (r) setTicket(ticketDesdeApi(r));
+    if (r) aplicarTicket(r);
     setSeguimiento(""); setNotaEnvio("");
     setAviso(`Envío de ${etiquetaTipoEnvio(tipoEnvio).toLowerCase()} registrado en #${ticket.id}.`);
   });
   const cambiarEnvio = (envioId: string, status: string) => ticket && accion(`envio-${envioId}`, async () => {
     const r = await llamar(`/api/shipments/${envioId}`, "PATCH", { status });
-    if (r) setTicket(ticketDesdeApi(r));
+    if (r) aplicarTicket(r);
     setAviso(`Envío actualizado a ${etiquetaEstadoEnvio(status)}.`);
   });
   const borrar = () => ticket && accion("borrar", async () => {
@@ -178,7 +235,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               {puedeReasignar(user.rol) && (
                 <SelectorAsignable id="detalle-asignar" valor={ticket.asignadoId ?? ""}
                   etiquetaValor={ticket.tecnico}
-                  onElegir={(idElegido) => asignar(idElegido || null)} />
+                  onElegir={(idElegido, persona) => asignar(idElegido || null, persona)} />
               )}
               {user.rol !== "cliente" && ticket.apiId && (
                 <Link href={`/llamadas?incidencia=${ticket.apiId}`} className="btn-ghost cursor-pointer font-mono uppercase">Registrar llamada</Link>
@@ -257,7 +314,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             </section>
           )}
 
-          <section id="envios" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
+          <section id="envios" className="card diferido-seccion mt-6 grid scroll-mt-6 gap-3 p-6">
             <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Envíos de equipos</h2>
             {(ticket.envios ?? []).length === 0 && <p className="text-muted-foreground">No hay envíos registrados en esta incidencia.</p>}
             {(ticket.envios ?? []).map((e) => (
@@ -307,7 +364,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
           </section>
 
           {user.rol !== "cliente" && (
-            <section id="llamadas" className="card mt-6 grid scroll-mt-6 gap-3 p-6">
+            <section id="llamadas" className="card diferido-seccion mt-6 grid scroll-mt-6 gap-3 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Llamadas vinculadas</h2>
                 {ticket.apiId && (
@@ -321,19 +378,19 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
               ) : (
                 <>
                   <ListaLlamadas llamadas={llamadas} vacio="" />
-                  {llamadas.length < llamadasTotal && (
-                    <button type="button" disabled={guardando}
-                      onClick={() => accion("mas-llamadas", async () => {
-                        const siguiente = llamadasPagina + 1;
-                        const r = await fetch(`/api/calls?ticketId=${encodeURIComponent(id)}&page=${siguiente}&pageSize=10`);
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok) throw new Error(d.error || "No se pudieron cargar más llamadas.");
-                        setLlamadas([...llamadas, ...(d.calls as LlamadaApi[]).map(llamadaDesdeApi)]);
-                        setLlamadasPagina(siguiente);
-                      })}
+                  <SentinelCarga activo={llamadas.length < llamadasTotal && cargandoTanda !== "llamadas"}
+                    onVisible={() => cargarTanda("llamadas")} />
+                  {cargandoTanda === "llamadas" && <FilasCargando filas={2} etiqueta="Cargando más llamadas" />}
+                  {llamadas.length < llamadasTotal ? (
+                    <button type="button" disabled={cargandoTanda === "llamadas"}
+                      onClick={() => cargarTanda("llamadas")}
                       className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                      Mostrar más llamadas ({llamadas.length} de {llamadasTotal})
+                      {cargandoTanda === "llamadas" ? "Cargando…" : `Cargar más llamadas (${llamadas.length} de ${llamadasTotal})`}
                     </button>
+                  ) : llamadasTotal > TANDA_DETALLE && (
+                    <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                      Ya están todas ({llamadas.length} de {llamadasTotal})
+                    </p>
                   )}
                 </>
               )}
@@ -344,24 +401,24 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             <h2 className="font-mono text-caption uppercase tracking-widest text-primary">Comentarios{(ticket.comentariosTotal ?? ticket.comentarios.length) > 0 ? ` · ${ticket.comentariosTotal ?? ticket.comentarios.length}` : ""}</h2>
             {ticket.comentarios.length === 0 && <p className="text-muted-foreground">Todavía no hay comentarios.</p>}
             {ticket.comentarios.map((c) => (
-              <p key={c.id} className="border-t border-border pt-2 text-sm">
+              <p key={c.id} className="diferido-elemento border-t border-border pt-2 text-sm">
                 <strong>{c.autor}:</strong> {c.texto}
                 <span className="block font-mono text-caption text-muted-foreground">{fecha(c.fecha)}</span>
               </p>
             ))}
-            {(ticket.comentariosTotal ?? 0) > ticket.comentarios.length && (
-              <button type="button" disabled={guardando}
-                onClick={() => accion("mas-comentarios", async () => {
-                  const nuevo = limiteComentarios + 50;
-                  setLimiteComentarios(nuevo);
-                  const r = await fetch(`/api/tickets/${id}?comentarios=${nuevo}&historico=${limiteHistorico}`);
-                  const d = await r.json().catch(() => ({}));
-                  if (!r.ok) throw new Error(d.error || "No se pudieron cargar más comentarios.");
-                  setTicket(ticketDesdeApi(d as TicketApi));
-                })}
+            <SentinelCarga activo={(ticket.comentariosTotal ?? 0) > ticket.comentarios.length && cargandoTanda !== "comentarios"}
+              onVisible={() => cargarTanda("comentarios")} />
+            {cargandoTanda === "comentarios" && <FilasCargando filas={2} etiqueta="Cargando más comentarios" />}
+            {(ticket.comentariosTotal ?? 0) > ticket.comentarios.length ? (
+              <button type="button" disabled={cargandoTanda === "comentarios"}
+                onClick={() => cargarTanda("comentarios")}
                 className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                Mostrar más comentarios ({ticket.comentarios.length} de {ticket.comentariosTotal})
+                {cargandoTanda === "comentarios" ? "Cargando…" : `Cargar más comentarios (${ticket.comentarios.length} de ${ticket.comentariosTotal})`}
               </button>
+            ) : (ticket.comentariosTotal ?? 0) > TANDA_DETALLE && (
+              <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                Ya están todos ({ticket.comentarios.length} de {ticket.comentariosTotal})
+              </p>
             )}
             {user.rol !== "cliente" && (
               <PlantillasRespuesta idBase="detalle" cliente={ticket.cliente} textoActual={comentario} onElegir={setComentario} />
@@ -398,7 +455,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             )}
             <ol className="relative ml-2 grid gap-4 border-l border-border pl-5">
               {eventosVisibles(filtrarHistorico(historicoCompleto(ticket), filtroHistorico), user.rol).map((a) => (
-                <li key={a.id} className="relative">
+                <li key={a.id} className="diferido-elemento relative">
                   <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive" : "bg-primary"}`} />
                   <p className="flex flex-wrap items-center gap-2">
                     <span className={`pill ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive text-primary-foreground" : "bg-accent-soft text-accent"}`}>{etiquetaHistorico(a.tipo)}</span>
@@ -408,19 +465,19 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 </li>
               ))}
             </ol>
-            {(ticket.actividadesTotal ?? 0) > eventosVisibles(ticket.actividades ?? [], user.rol).length && (
-              <button type="button" disabled={guardando}
-                onClick={() => accion("mas-historico", async () => {
-                  const nuevo = limiteHistorico + 50;
-                  setLimiteHistorico(nuevo);
-                  const r = await fetch(`/api/tickets/${id}?comentarios=${limiteComentarios}&historico=${nuevo}`);
-                  const d = await r.json().catch(() => ({}));
-                  if (!r.ok) throw new Error(d.error || "No se pudo cargar más historial.");
-                  setTicket(ticketDesdeApi(d as TicketApi));
-                })}
+            <SentinelCarga activo={(ticket.actividadesTotal ?? 0) > eventosVisibles(ticket.actividades ?? [], user.rol).length && cargandoTanda !== "historial"}
+              onVisible={() => cargarTanda("historial")} />
+            {cargandoTanda === "historial" && <FilasCargando filas={2} etiqueta="Cargando más historial" />}
+            {(ticket.actividadesTotal ?? 0) > eventosVisibles(ticket.actividades ?? [], user.rol).length ? (
+              <button type="button" disabled={cargandoTanda === "historial"}
+                onClick={() => cargarTanda("historial")}
                 className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                Mostrar más historial ({eventosVisibles(ticket.actividades ?? [], user.rol).length} de {ticket.actividadesTotal})
+                {cargandoTanda === "historial" ? "Cargando…" : `Cargar más historial (${eventosVisibles(ticket.actividades ?? [], user.rol).length} de ${ticket.actividadesTotal})`}
               </button>
+            ) : (ticket.actividadesTotal ?? 0) > TANDA_DETALLE && (
+              <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                Ya está todo el historial ({eventosVisibles(ticket.actividades ?? [], user.rol).length} de {ticket.actividadesTotal})
+              </p>
             )}
           </section>
         </>
