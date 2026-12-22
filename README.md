@@ -219,10 +219,13 @@ para los ejemplos actuales:
   vinculadas empiezan con 10 y cargan más al hacer scroll dentro
   del popup/página (sentinel + botón de reserva), con totales por
   rol (el cliente no cuenta eventos de llamada).
-- **Acciones de fila compactas**: Ver, estado, asignado y borrar
-  (icono discreto con confirmación) en una sola línea horizontal,
-  para que las filas sean bajas y densas; en tarjetas, barra de
-  acciones horizontal en el pie.
+- **Acciones de fila mínimas (opción C)**: tabla que encaja entera
+  en PC sin scroll lateral, con **Ver + botón «···»** por avería.
+  Cambiar estado (chips), asignar a… con la misma lista buscable
+  del selector «Asignar a» (buscador, avatar, usuario · rol y check
+  en el seleccionado), registrar
+  llamada y borrar en rojo viven dentro del menú «···», según el
+  rol de cada persona; en tarjetas, Ver + «···» en el pie.
 - **Vista tabla compacta o tarjetas/lista** en dashboard,
   coordinación y llamadas; tabla por defecto para volumen y
   preferencia recordada en el navegador. Barra de herramientas fija
