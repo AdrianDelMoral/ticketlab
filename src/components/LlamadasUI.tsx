@@ -217,6 +217,7 @@ export function FormularioLlamada({
   const [selectorArriba, setSelectorArriba] = useState(false);
   const [activoIncidencia, setActivoIncidencia] = useState(0);
   const cajaIncidencia = useRef<HTMLDivElement>(null);
+  const entradaIncidencia = useRef<HTMLInputElement>(null);
   const [resumen, setResumen] = useState("");
   const [proximaAccion, setProximaAccion] = useState("");
   const [rellamada, setRellamada] = useState("");
@@ -253,6 +254,21 @@ export function FormularioLlamada({
     document.addEventListener("mousedown", cerrar);
     return () => document.removeEventListener("mousedown", cerrar);
   }, []);
+
+  // Esc en captura mientras el selector está abierto: antes solo lo
+  // escuchaba el input, así que con el foco en una opción no cerraba.
+  useEffect(() => {
+    if (!selectorAbierto) return;
+    const alTecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectorAbierto(false);
+      entradaIncidencia.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", alTecla, true);
+    return () => document.removeEventListener("keydown", alTecla, true);
+  }, [selectorAbierto]);
 
   useEffect(() => { setActivoIncidencia(0); }, [busquedaIncidencia, resultadosIncidencia]);
 
@@ -360,7 +376,7 @@ export function FormularioLlamada({
           </span>
         ) : (
           <>
-            <input id="llamada-incidencia" value={busquedaIncidencia}
+            <input ref={entradaIncidencia} id="llamada-incidencia" value={busquedaIncidencia}
               onFocus={(e) => abrirSelectorIncidencia(e.currentTarget)}
               onChange={(e) => { setBusquedaIncidencia(e.target.value); abrirSelectorIncidencia(e.currentTarget); }}
               onKeyDown={alTeclaIncidencia}

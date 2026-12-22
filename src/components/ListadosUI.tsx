@@ -302,8 +302,21 @@ export function SelectorAsignable({
       if (!caja.current?.contains(destino) && !panel.current?.contains(destino))
         cerrar();
     };
+    // Esc en captura a nivel documento: cierra esté el foco en el
+    // botón, en el buscador o en una opción, y no deja que el mismo
+    // Esc cierre también el popup que contiene el selector.
+    const alTecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cerrar(true);
+    };
     document.addEventListener("mousedown", alPulsar);
-    return () => document.removeEventListener("mousedown", alPulsar);
+    document.addEventListener("keydown", alTecla, true);
+    return () => {
+      document.removeEventListener("mousedown", alPulsar);
+      document.removeEventListener("keydown", alTecla, true);
+    };
   }, [abierto, cerrar]);
 
   const panelId = `${id}-panel`;
@@ -380,6 +393,7 @@ export function MenuMasOpciones({
   const [posicion, setPosicion] = useState<PosicionPanel | null>(null);
   const boton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const focoInicialHecho = useRef(false);
 
   const hayAcciones = puedeCambiarEstado || puedeReasignar || Boolean(hrefLlamada) || puedeBorrar;
 
@@ -408,6 +422,7 @@ export function MenuMasOpciones({
   }, [abierto, posicionar]);
 
   const cerrar = useCallback((devolverFoco = false) => {
+    focoInicialHecho.current = false;
     setAbierto(false);
     setPosicion(null);
     if (devolverFoco) boton.current?.focus({ preventScroll: true });
@@ -415,14 +430,40 @@ export function MenuMasOpciones({
 
   useEffect(() => {
     if (!abierto) return;
-    panel.current?.querySelector<HTMLElement>("[data-menu-item]:not([disabled])")?.focus({ preventScroll: true });
     const alPulsar = (e: MouseEvent) => {
       const destino = e.target as Node;
       if (!boton.current?.contains(destino) && !panel.current?.contains(destino)) cerrar();
     };
+    // Esc en captura a nivel documento. Antes solo lo escuchaba el
+    // onKeyDown del panel, pero al abrir el panel aún no existe en
+    // el primer render (la posición se calcula después), el foco
+    // se quedaba en el botón «···» fuera del panel y Esc nunca
+    // llegaba al manejador. Así cierra esté el foco donde esté y
+    // devuelve el foco al botón.
+    const alTeclaDocumento = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cerrar(true);
+    };
     document.addEventListener("mousedown", alPulsar);
-    return () => document.removeEventListener("mousedown", alPulsar);
+    document.addEventListener("keydown", alTeclaDocumento, true);
+    return () => {
+      document.removeEventListener("mousedown", alPulsar);
+      document.removeEventListener("keydown", alTeclaDocumento, true);
+    };
   }, [abierto, cerrar]);
+
+  // Foco inicial una sola vez, cuando el panel ya está renderizado
+  // (con posición calculada); no robarlo al reposicionar por scroll.
+  useEffect(() => {
+    if (!abierto || !posicion || focoInicialHecho.current) return;
+    const primero = panel.current?.querySelector<HTMLElement>("[data-menu-item]:not([disabled])");
+    if (primero) {
+      focoInicialHecho.current = true;
+      primero.focus({ preventScroll: true });
+    }
+  }, [abierto, posicion]);
 
   if (!hayAcciones) return null;
 
