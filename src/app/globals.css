@@ -74,6 +74,9 @@ body { @apply bg-background text-foreground font-sans antialiased; }
     @apply grid gap-6 overflow-y-auto px-5 py-6 sm:gap-7 sm:px-8 sm:py-7;
     scrollbar-gutter: stable;
   }
+  /* Confirmación de borrado: mismo panel con borde y sombra que el
+     popup Ver, pero estrecho y centrado como un aviso. */
+  .confirmar-borrado-panel { @apply max-w-[min(34rem,94vw)]; }
   /* Desplegable buscable (asignado, incidencia vinculada): panel
      compacto y proporcionado, borde presente y sombra dura como el
      popup, buscador integrado con foco del sistema (no rojo) y

@@ -11,6 +11,7 @@ import { AccesoSkeleton, DashboardSkeleton, Spinner } from "@/components/Cargand
 import { etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoMedioResolucionMs } from "@/lib/resolucion";
 import { ControlesPaginacion, ControlesScrollProgresivo, MenuMasOpciones, SelectorAsignable, SelectorVista, SentinelCarga, type PersonaAsignable } from "@/components/ListadosUI";
 import DetalleIncidenciaModal from "@/components/DetalleIncidenciaModal";
+import ConfirmarBorradoAveria from "@/components/ConfirmarBorrado";
 import { metaPaginacion, numeroIncidencia, plural, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
 import { acumularSinDuplicados, esRespuestaVigente, hayMasPorCargar, siguientePagina } from "@/lib/scroll-progresivo";
 import { ORDENES_INCIDENCIAS } from "@/lib/listados";
@@ -84,6 +85,8 @@ export default function Home() {
   const [modoLocal, setModoLocal] = useState(false);
   const [errorApi, setErrorApi] = useState("");
   const [averiaAbierta, setAveriaAbierta] = useState<Ticket | null>(null);
+  const [averiaABorrar, setAveriaABorrar] = useState<Ticket | null>(null);
+  const [errorBorrado, setErrorBorrado] = useState("");
   const primeraCarga = useRef(true);
   // Guarda anti-obsoletos: cada cambio de filtros/vista/tamaño sube la
   // secuencia y las respuestas de tandas anteriores se descartan.
@@ -274,21 +277,48 @@ export default function Home() {
     } catch (err) { fallo(err); } finally { setGuardando(false); setAccion(""); }
   }
 
-  async function borrar(t: Ticket) {
+  // Borrar nunca es solo pulsar: primero popup de confirmación
+  // propio con aviso, y solo al confirmar se llama a la API. Si
+  // falla, el popup sigue abierto con el error para reintentar.
+  function pedirBorrado(t: Ticket) {
     if (guardando) return;
-    if (!window.confirm(`¿Borrar la incidencia ${numeroIncidencia(t.id)} «${t.titulo}»? No se puede deshacer.`)) return;
+    setErrorBorrado("");
+    setAveriaABorrar(t);
+  }
+  async function confirmarBorrado() {
+    const t = averiaABorrar;
+    if (!t || guardando) return;
     if (modoLocal || !t.apiId) {
-      setTicketsLocal(ticketsLocal.filter((x) => x.id !== t.id));
-      setAviso(`Incidencia ${numeroIncidencia(t.id)} borrada en modo local.`); return;
+      setTicketsLocal((prev) => prev.filter((x) => x.id !== t.id));
+      setAveriaABorrar(null);
+      if (averiaAbierta?.id === t.id) setAveriaAbierta(null);
+      setAviso(`Incidencia ${numeroIncidencia(t.id)} borrada en modo local.`);
+      return;
     }
-    setGuardando(true); setAccion(`borrar-${t.id}`); setErrorApi("");
+    setGuardando(true); setAccion(`borrar-${t.id}`); setErrorApi(""); setErrorBorrado("");
     try {
       await llamar("/api/tickets", "DELETE", { id: t.apiId });
       setTickets((prev) => prev.filter((x) => x.apiId !== t.apiId));
       setPagination((prev) => metaPaginacion(prev.page, prev.pageSize, Math.max(0, prev.total - 1)));
+      setAveriaABorrar(null);
+      if (averiaAbierta?.apiId === t.apiId) setAveriaAbierta(null);
       setAviso(`Incidencia ${numeroIncidencia(t.id)} borrada.`);
       await cargarLista(1, false, secuenciaRef.current, true).catch(() => {});
-    } catch (err) { fallo(err); } finally { setGuardando(false); setAccion(""); }
+    } catch (err) {
+      setErrorBorrado(err instanceof Error ? err.message : "No se pudo borrar la avería. Inténtalo de nuevo.");
+    } finally { setGuardando(false); setAccion(""); }
+  }
+  // Borrada desde el popup Ver: quitar la fila sin perder las
+  // tandas ya cargadas y refrescar solo métricas.
+  function alBorrarDesdePopup(t: Ticket) {
+    if (modoLocal || !t.apiId) {
+      setTicketsLocal((prev) => prev.filter((x) => x.id !== t.id));
+    } else {
+      setTickets((prev) => prev.filter((x) => x.apiId !== t.apiId));
+      setPagination((prev) => metaPaginacion(prev.page, prev.pageSize, Math.max(0, prev.total - 1)));
+      cargarLista(1, false, secuenciaRef.current, true).catch(() => {});
+    }
+    setAviso(`Incidencia ${numeroIncidencia(t.id)} borrada.`);
   }
 
   async function marcarLeida(n: Notificacion) {
@@ -382,7 +412,7 @@ export default function Home() {
         onAsignar={(idElegido, persona) => asignar(t, idElegido, persona)}
         hrefLlamada={puedeVerLlamadas(user.rol) && t.apiId ? `/llamadas?incidencia=${t.apiId}` : undefined}
         puedeBorrar={puedeBorrar(user.rol, t.creadorId === user.id) || (modoLocal && t.cliente === user.nombre)}
-        onBorrar={() => borrar(t)}
+        onBorrar={() => pedirBorrado(t)}
         guardandoBorrar={accion === `borrar-${t.id}`}
         onVer={() => setAveriaAbierta(t)} />
     </span>
@@ -794,7 +824,18 @@ export default function Home() {
       {averiaAbierta && user && (
         <DetalleIncidenciaModal resumen={averiaAbierta} user={user}
           onCerrar={() => setAveriaAbierta(null)}
+          onBorrada={alBorrarDesdePopup}
           onCambio={() => { if (!modoLocal) cargarLista(1, false, secuenciaRef.current, true).catch(() => {}); }} />
+      )}
+      {averiaABorrar && user && (
+        <ConfirmarBorradoAveria
+          numero={numeroIncidencia(averiaABorrar.id)}
+          titulo={averiaABorrar.titulo}
+          borrando={accion === `borrar-${averiaABorrar.id}`}
+          error={errorBorrado}
+          mostrarLlamadas={user.rol !== "cliente"}
+          onCancelar={() => { setAveriaABorrar(null); setErrorBorrado(""); }}
+          onConfirmar={confirmarBorrado} />
       )}
     </main>
   );
