@@ -9,6 +9,7 @@ import { infoSla } from "@/lib/ticket-utils";
 import { eventosVisibles } from "@/lib/ticket-detalle";
 import { numeroIncidencia, plural } from "@/lib/paginacion";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
+import ConfirmarBorradoAveria from "@/components/ConfirmarBorrado";
 import { Skeleton, Spinner } from "@/components/Cargando";
 import { FilasCargando, SelectorAsignable, SentinelCarga } from "@/components/ListadosUI";
 import { ListaLlamadas } from "@/components/LlamadasUI";
@@ -36,13 +37,15 @@ const fecha = (iso?: string | null) =>
     : "—";
 
 export default function DetalleIncidenciaModal({
-  resumen, user, onCerrar, onCambio,
+  resumen, user, onCerrar, onCambio, onBorrada,
 }: {
   /** Resumen de la fila/tarjeta; el detalle completo se pide al abrir. */
   resumen: Ticket;
   user: User;
   onCerrar: () => void;
   onCambio: () => void;
+  /** Avisar al listado para quitar la fila sin perder tandas. */
+  onBorrada?: (ticket: Ticket) => void;
 }) {
   const [ticket, setTicket] = useState<Ticket | null>(resumen.apiId ? null : resumen);
   const [llamadas, setLlamadas] = useState<RegistroLlamada[] | null>(null);
@@ -56,6 +59,8 @@ export default function DetalleIncidenciaModal({
   const [paginaComentarios, setPaginaComentarios] = useState(1);
   const [paginaHistorico, setPaginaHistorico] = useState(1);
   const [cargandoTanda, setCargandoTanda] = useState("");
+  const [confirmandoBorrado, setConfirmandoBorrado] = useState(false);
+  const [errorBorrado, setErrorBorrado] = useState("");
   const [motivoReapertura, setMotivoReapertura] = useState("SIGUE_FALLANDO");
   const [detalleReapertura, setDetalleReapertura] = useState("");
   const cerrarRef = useRef<HTMLButtonElement>(null);
@@ -109,6 +114,23 @@ export default function DetalleIncidenciaModal({
     setError("");
     try { await fn(); } catch (e) {
       setError(e instanceof Error ? e.message : "Algo falló al guardar.");
+    } finally { setGuardando(""); }
+  }
+
+  // Borrar desde el popup también pasa por confirmación con
+  // aviso; si la API falla, la confirmación sigue abierta con el
+  // error y el popup Ver no se cierra.
+  async function confirmarBorrado() {
+    if (!ticket?.apiId || guardando) return;
+    setGuardando("borrar");
+    setErrorBorrado("");
+    try {
+      await llamarApi("/api/tickets", "DELETE", { id: ticket.apiId });
+      setConfirmandoBorrado(false);
+      if (onBorrada) onBorrada(ticket); else onCambio();
+      onCerrar();
+    } catch (e) {
+      setErrorBorrado(e instanceof Error ? e.message : "No se pudo borrar la avería. Inténtalo de nuevo.");
     } finally { setGuardando(""); }
   }
 
@@ -306,13 +328,9 @@ export default function DetalleIncidenciaModal({
                 )}
                 {puedeBorrar(user.rol, t.creadorId === user.id) && t.apiId && (
                   <button type="button" disabled={!!guardando}
-                    onClick={() => accion("borrar", async () => {
-                      await llamarApi("/api/tickets", "DELETE", { id: t.apiId });
-                      onCambio();
-                      onCerrar();
-                    })}
+                    onClick={() => { setErrorBorrado(""); setConfirmandoBorrado(true); }}
                     className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">
-                    {guardando === "borrar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Borrando" /> Borrando…</> : "Borrar avería"}
+                    Borrar avería
                   </button>
                 )}
               </div>
@@ -520,6 +538,16 @@ export default function DetalleIncidenciaModal({
           )}
         </div>
       </section>
+      {confirmandoBorrado && ticket && (
+        <ConfirmarBorradoAveria
+          numero={numeroIncidencia(ticket.id)}
+          titulo={ticket.titulo}
+          borrando={guardando === "borrar"}
+          error={errorBorrado}
+          mostrarLlamadas={user.rol !== "cliente"}
+          onCancelar={() => { setConfirmandoBorrado(false); setErrorBorrado(""); }}
+          onConfirmar={confirmarBorrado} />
+      )}
     </div>
   );
 }
