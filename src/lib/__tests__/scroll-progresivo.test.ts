@@ -139,13 +139,55 @@ describe("carga progresiva al hacer scroll", () => {
     expect(llamadas).toContain("Sin resultados");
   });
 
-  it("acciones de fila compactas en horizontal, borrar discreto con confirmación", () => {
+  it("opción C: fila mínima Ver + tres puntos, tabla sin scroll lateral", () => {
     const dashboard = leer("src/app/page.tsx");
-    expect(dashboard).toContain("lg:flex-nowrap");
-    expect(dashboard).toContain("window.confirm");
-    expect(dashboard).toContain("aria-label={`Borrar avería");
+    const listados = leer("src/components/ListadosUI.tsx");
+    const css = leer("src/app/globals.css");
+    // Tabla fija que encaja entera: sin min-width ni scroll lateral,
+    // prioridad en el subtítulo y acciones estrechas.
+    expect(dashboard).toContain("table-fixed");
+    expect(dashboard).toContain("overflow-hidden");
+    expect(dashboard).not.toContain("overflow-x-auto");
+    expect(dashboard).not.toContain("min-w-[720px]");
+    expect(dashboard).not.toContain("w-[27rem]");
+    expect(dashboard).toContain("Prioridad {t.prioridad}");
+    // Fila: Ver + menú «···»; fuera selectores y papelera sueltos.
+    expect(dashboard).toContain("<MenuMasOpciones");
     expect(dashboard).toContain('className="btn-primary h-9');
-    expect(dashboard).not.toContain('>Borrar</button>');
+    expect(dashboard).not.toContain("aria-label={`Estado de la avería");
+    expect(dashboard).not.toContain("title=\"Borrar incidencia\"");
+    expect(dashboard).toContain("window.confirm");
+    // Botón tres puntos accesible, no «Más opciones» de texto.
+    expect(listados).toContain("export function MenuMasOpciones");
+    expect(listados).toContain('aria-haspopup="menu"');
+    expect(listados).toContain("aria-expanded={abierto}");
+    expect(listados).toContain("aria-label={`Más opciones de la avería");
+    expect(listados).toContain('<span aria-hidden="true">···</span>');
+    expect(listados).not.toContain(">Más opciones</button>");
+    // Menú como el ejemplo: estado con chips, asignar, llamada, borrar.
+    for (const texto of ["Cambiar estado", "Asignar a…", "Registrar llamada", "Borrar avería", "Sin asignar"])
+      expect(listados).toContain(texto);
+    expect(listados).toContain('role="menuitemradio"');
+    expect(listados).toContain("Reabrir con motivo en Ver");
+    // Asignar dentro del menú: misma lista/estilo que el selector
+    // actual (componente compartido), no chips con el primer nombre.
+    expect(listados).toContain("function ListaAsignables");
+    expect(listados.match(/<ListaAsignables/g)).toHaveLength(2);
+    expect(listados).toContain('id={`${id}-asignar`}');
+    expect(listados).toContain('placeholder="Buscar agente…"');
+    expect(listados).toContain("selector-avatar");
+    expect(listados).toContain("usuario ?? \"sin usuario\"} · ${p.rol}");
+    expect(listados).not.toContain("persona.nombre.split");
+    expect(css).toContain('.selector-opcion[aria-selected="true"] { @apply bg-muted; }');
+    // Roles: cliente sin llamada; asignar solo quien puede reasignar.
+    expect(dashboard).toContain("puedeVerLlamadas(user.rol)");
+    expect(dashboard).toContain("puedeReasignar(user.rol) && !modoLocal");
+    expect(dashboard).toContain("puedeCambiarEstado(user.rol)");
+    // Panel alineado a la derecha, hacia arriba si no cabe, Esc/fuera.
+    expect(listados).toContain("selector-panel menu-panel fixed");
+    expect(listados).toContain("haciaArriba");
+    expect(css).toContain(".menu-panel");
+    expect(css).toContain("scrollbar-gutter: stable");
   });
 });
 
