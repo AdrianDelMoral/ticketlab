@@ -49,6 +49,18 @@ export async function GET(req: Request) {
 
   const total = await prisma.callLog.count({ where });
   const pagination = metaPaginacion(page, pageSize, total);
+  // Carga progresiva y detalle: con ?resumen=0 solo viaja la tanda de
+  // llamadas; métricas/desglose/preseleccionada van en la primera.
+  if (params.get("resumen") === "0") {
+    const calls = await prisma.callLog.findMany({
+      where,
+      include: llamadaInclude,
+      orderBy: ordenLlamadas(filtros.orden),
+      skip: (pagination.page - 1) * pageSize,
+      take: pageSize,
+    });
+    return NextResponse.json({ source: "postgresql", calls, pagination });
+  }
 
   const [calls, totalGlobal, resueltas, rellamadas, duracion, porTipificacion, preseleccionada] =
     await Promise.all([
