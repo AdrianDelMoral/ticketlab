@@ -189,6 +189,22 @@ describe("carga progresiva al hacer scroll", () => {
     expect(css).toContain(".menu-panel");
     expect(css).toContain("scrollbar-gutter: stable");
   });
+
+  it("Esc cierra menú y selectores esté el foco donde esté", () => {
+    const listados = leer("src/components/ListadosUI.tsx");
+    const llamadas = leer("src/components/LlamadasUI.tsx");
+    // Causa del defecto: el onKeyDown vivía en el panel, pero al
+    // abrir el panel aún no existe (posición calculada después) y
+    // el foco quedaba en el botón «···», fuera del panel.
+    // Corrección: Esc en captura a nivel documento en los tres
+    // desplegables, con stopPropagation para no cerrar el popup
+    // contenedor y devolviendo el foco al botón/input.
+    expect(listados.match(/addEventListener\("keydown", alTecla\w*, true\)/g)).toHaveLength(2);
+    expect(listados).toContain("e.stopPropagation();\n      cerrar(true);");
+    expect(listados).toContain("focoInicialHecho");
+    expect(llamadas).toContain('addEventListener("keydown", alTecla, true)');
+    expect(llamadas).toContain("entradaIncidencia.current?.focus");
+  });
 });
 
 describe("interacciones históricas demo del seed", () => {
