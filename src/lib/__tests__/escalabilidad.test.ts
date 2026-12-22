@@ -18,7 +18,8 @@ const leer = (ruta: string) => readFileSync(join(process.cwd(), ruta), "utf8");
 const params = (qs: string) => new URLSearchParams(qs);
 
 describe("paginación de listados grandes", () => {
-  it("lee page/pageSize con límites 10/25/50 y valores seguros", () => {
+  it("lee page/pageSize con límites 5/10/25/50 y valores seguros", () => {
+    expect(leerPaginacion(params("page=2&pageSize=5"))).toMatchObject({ page: 2, pageSize: 5, skip: 5, take: 5 });
     expect(leerPaginacion(params("page=3&pageSize=50"))).toMatchObject({ page: 3, pageSize: 50, skip: 100, take: 50 });
     expect(leerPaginacion(params("page=0&pageSize=999"))).toMatchObject({ page: 1, pageSize: 25 });
     expect(leerPaginacion(params("page=abc&pageSize=7"), 10)).toMatchObject({ page: 1, pageSize: 10 });
@@ -219,10 +220,12 @@ describe("cliente sin eventos de llamada", () => {
     expect(detalle).toContain('where: { type: { not: "LLAMADA" } }');
     expect(detalle).toContain("take: limiteComentarios");
     expect(detalle).toContain("take: limiteHistorico");
-    expect(limiteDetalle(null)).toBe(50);
-    expect(limiteDetalle("100")).toBe(100);
-    expect(limiteDetalle("99999")).toBe(500);
-    expect(limiteDetalle("2")).toBe(50);
+    // Tanda pequeña por defecto (10) y techo claro: nada de traer
+    // historiales enormes de golpe.
+    expect(limiteDetalle(null)).toBe(10);
+    expect(limiteDetalle("20")).toBe(20);
+    expect(limiteDetalle("99999")).toBe(50);
+    expect(limiteDetalle("2")).toBe(2);
   });
 });
 
@@ -317,13 +320,13 @@ describe("popup Ver y listados sin historial de entrada", () => {
     expect(modal).toContain("Cerrar detalle de la avería");
     expect(modal).toContain("document.body.style.overflow");
     expect(modal).toContain("focoPrevio");
-    expect(modal).toContain("/api/tickets/${resumen.apiId}?comentarios=");
+    expect(modal).toContain("/api/tickets/${resumen.apiId}/detalle?tipo=");
     expect(modal).toContain("Abrir página completa");
     expect(modal).toContain("Registrar llamada");
     expect(modal).toContain("PlantillasRespuesta");
     expect(modal).toContain("Historial");
-    expect(modal).toContain("Mostrar más comentarios");
-    expect(modal).toContain("Mostrar más historial");
+    expect(modal).toContain("Cargar más comentarios");
+    expect(modal).toContain("Cargar más historial");
     // Cliente: sin sección de llamadas ni filtro de llamadas.
     expect(modal).toContain('user.rol !== "cliente" && t.apiId');
     expect(modal).toContain("eventosVisibles");
@@ -388,7 +391,7 @@ describe("popup Ver y listados sin historial de entrada", () => {
     expect(coord).not.toContain("llamadas resueltas en llamada\n");
     const llamadas = leer("src/app/llamadas/page.tsx");
     expect(llamadas).toContain("TablaLlamadas");
-    expect(llamadas).toContain("ControlesPaginacion");
+    expect(llamadas).toContain("ControlesScrollProgresivo");
     expect(llamadas).toContain("filtroAgente");
     const ui = leer("src/components/LlamadasUI.tsx");
     expect(ui).toContain("numeroIncidencia(incidencia.number)");
