@@ -9,6 +9,7 @@ import { TANDA_DETALLE, acumularSinDuplicados, fusionarCronologico } from "@/lib
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, rolDesdeApi } from "@/lib/roles";
 import { infoSla } from "@/lib/ticket-utils";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
+import ConfirmarBorradoAveria from "@/components/ConfirmarBorrado";
 import { DetalleSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
 import { ESTADOS_ENVIO, MOTIVOS_REAPERTURA, TIPOS_ENVIO, etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoResolucionMs } from "@/lib/resolucion";
@@ -48,6 +49,8 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
   const [paginaComentarios, setPaginaComentarios] = useState(1);
   const [paginaHistorico, setPaginaHistorico] = useState(1);
   const [cargandoTanda, setCargandoTanda] = useState("");
+  const [confirmandoBorrado, setConfirmandoBorrado] = useState(false);
+  const [errorBorrado, setErrorBorrado] = useState("");
   const tandaRef = useRef("");
 
   useEffect(() => {
@@ -172,10 +175,19 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
     if (r) aplicarTicket(r);
     setAviso(`Envío actualizado a ${etiquetaEstadoEnvio(status)}.`);
   });
-  const borrar = () => ticket && accion("borrar", async () => {
-    await llamar("/api/tickets", "DELETE", { id: ticket.apiId });
-    router.push("/");
-  });
+  // Borrar pasa por popup de confirmación con aviso; si la API
+  // falla, el popup sigue abierto con el error para reintentar.
+  const confirmarBorrado = async () => {
+    if (!ticket || guardando) return;
+    setGuardando(true); setAccion("borrar"); setErrorBorrado("");
+    try {
+      await llamar("/api/tickets", "DELETE", { id: ticket.apiId });
+      setConfirmandoBorrado(false);
+      router.push("/");
+    } catch (e) {
+      setErrorBorrado(e instanceof Error ? e.message : "No se pudo borrar la avería. Inténtalo de nuevo.");
+    } finally { setGuardando(false); setAccion(""); }
+  };
 
   const slaTicket = ticket ? infoSla(ticket) : null;
   if (status === "loading") return (
@@ -241,7 +253,7 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
                 <Link href={`/llamadas?incidencia=${ticket.apiId}`} className="btn-ghost cursor-pointer font-mono uppercase">Registrar llamada</Link>
               )}
               {puedeBorrar(user.rol, ticket.creadorId === user.id) && (
-                <button disabled={guardando} aria-busy={accionActual === "borrar"} onClick={borrar} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">{accionActual === "borrar" ? <><Spinner className="h-3.5 w-3.5" etiqueta="Borrando incidencia" /> Borrando…</> : "Borrar incidencia"}</button>
+                <button disabled={guardando} onClick={() => { setErrorBorrado(""); setConfirmandoBorrado(true); }} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">Borrar incidencia</button>
               )}
             </div>
           </section>
@@ -481,6 +493,16 @@ export default function DetalleIncidencia({ params }: { params: Promise<{ id: st
             )}
           </section>
         </>
+      )}
+      {confirmandoBorrado && ticket && user && (
+        <ConfirmarBorradoAveria
+          numero={numeroIncidencia(ticket.id)}
+          titulo={ticket.titulo}
+          borrando={accionActual === "borrar"}
+          error={errorBorrado}
+          mostrarLlamadas={user.rol !== "cliente"}
+          onCancelar={() => { setConfirmandoBorrado(false); setErrorBorrado(""); }}
+          onConfirmar={confirmarBorrado} />
       )}
     </main>
   );
