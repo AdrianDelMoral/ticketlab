@@ -6,10 +6,10 @@ import { ticketsDemo } from "@/lib/tickets";
 import { estadisticasPorAgente, filtrarTickets, infoSla, metricas } from "@/lib/ticket-utils";
 import { estadoHaciaApi, notificacionDesdeApi, prioridadHaciaApi, ticketDesdeApi, type NotificacionApi, type TicketApi } from "@/lib/api-tickets";
 import { signIn, signOut, useSession } from "next-auth/react";
-import { puedeBorrar, puedeCambiarEstado, puedeReasignar, puedeVerCoordinacion, rolDesdeApi } from "@/lib/roles";
+import { puedeBorrar, puedeCambiarEstado, puedeReasignar, puedeVerCoordinacion, puedeVerLlamadas, rolDesdeApi } from "@/lib/roles";
 import { AccesoSkeleton, DashboardSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoMedioResolucionMs } from "@/lib/resolucion";
-import { ControlesPaginacion, ControlesScrollProgresivo, SelectorAsignable, SelectorVista, SentinelCarga, type PersonaAsignable } from "@/components/ListadosUI";
+import { ControlesPaginacion, ControlesScrollProgresivo, MenuMasOpciones, SelectorAsignable, SelectorVista, SentinelCarga, type PersonaAsignable } from "@/components/ListadosUI";
 import DetalleIncidenciaModal from "@/components/DetalleIncidenciaModal";
 import { metaPaginacion, numeroIncidencia, plural, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
 import { acumularSinDuplicados, esRespuestaVigente, hayMasPorCargar, siguientePagina } from "@/lib/scroll-progresivo";
@@ -361,49 +361,30 @@ export default function Home() {
       </span>
     );
   };
-  // Acciones compactas en horizontal (una sola línea en PC): Ver
-  // protagonista, estado/asignado pequeños y borrar como icono
-  // discreto. Antes se apilaban en vertical y la fila se hacía
-  // altísima con el resto vacío.
+  // Opción C elegida por Adrian: fila mínima con Ver + «···» y todo
+  // lo demás dentro del menú (estado, asignar, llamada, borrar).
+  // Sin selectores ni papelera sueltos, la tabla encaja entera en PC
+  // sin scroll lateral y la fila queda baja y limpia.
   const acciones = (t: Ticket) => user && (
-    <span className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap">
+    <span className="flex items-center gap-1.5">
       <button type="button" onClick={() => setAveriaAbierta(t)}
         className="btn-primary h-9 shrink-0 cursor-pointer px-3.5 py-0 text-sm"
         aria-label={`Ver avería ${numeroIncidencia(t.id)}: ${t.titulo}`}>
         Ver
       </button>
-      {puedeCambiarEstado(user.rol) && (
-        <span className="inline-flex items-center gap-1">
-          {accion === `estado-${t.id}` && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando estado" />}
-          <select value={t.estado} aria-label={`Estado de la avería ${numeroIncidencia(t.id)}`}
-            title="Cambiar estado"
-            disabled={guardando}
-            onChange={(e) => cambiarEstadoApi(t, e.target.value as Ticket["estado"])}
-            className="h-9 w-[7.25rem] shrink-0 cursor-pointer rounded-control border border-border bg-card px-2 py-0 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
-            <option>Abierta</option><option>En curso</option><option>Resuelta</option>
-          </select>
-        </span>
-      )}
-      {puedeReasignar(user.rol) && !modoLocal && (
-        <SelectorAsignable id={`asignar-${t.id}`} compacto
-          etiqueta={`Asignar avería ${numeroIncidencia(t.id)}`}
-          valor={t.asignadoId ?? ""} etiquetaValor={t.tecnico}
-          onElegir={(idElegido, persona) => asignar(t, idElegido, persona)} />
-      )}
-      {(puedeBorrar(user.rol, t.creadorId === user.id) || (modoLocal && t.cliente === user.nombre)) && (
-        <button type="button" disabled={guardando} onClick={() => borrar(t)}
-          aria-label={`Borrar avería ${numeroIncidencia(t.id)}: ${t.titulo}`}
-          title="Borrar incidencia"
-          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-destructive transition hover:bg-destructive-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive disabled:cursor-not-allowed disabled:opacity-60">
-          {accion === `borrar-${t.id}` ? (
-            <Spinner className="h-4 w-4" etiqueta="Borrando" />
-          ) : (
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M6 6l1 14h10l1-14" /><path d="M10 11v6M14 11v6" />
-            </svg>
-          )}
-        </button>
-      )}
+      <MenuMasOpciones id={`menu-${t.id}`}
+        numero={numeroIncidencia(t.id)} titulo={t.titulo} estado={t.estado}
+        puedeCambiarEstado={puedeCambiarEstado(user.rol)}
+        onCambiarEstado={(estado) => cambiarEstadoApi(t, estado)}
+        guardandoEstado={accion === `estado-${t.id}`}
+        puedeReasignar={puedeReasignar(user.rol) && !modoLocal}
+        asignadoId={t.asignadoId}
+        onAsignar={(idElegido, persona) => asignar(t, idElegido, persona)}
+        hrefLlamada={puedeVerLlamadas(user.rol) && t.apiId ? `/llamadas?incidencia=${t.apiId}` : undefined}
+        puedeBorrar={puedeBorrar(user.rol, t.creadorId === user.id) || (modoLocal && t.cliente === user.nombre)}
+        onBorrar={() => borrar(t)}
+        guardandoBorrar={accion === `borrar-${t.id}`}
+        onVer={() => setAveriaAbierta(t)} />
     </span>
   );
 
@@ -736,37 +717,44 @@ export default function Home() {
                 )}
               </div>
             ) : vista === "tabla" ? (
-              <div className="card mt-4 overflow-x-auto">
-                <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <div className="card mt-4 overflow-hidden">
+                <table className="w-full table-fixed border-collapse text-left text-sm">
+                  <colgroup>
+                    <col className="w-[36%] sm:w-[34%]" />
+                    <col className="w-[22%] sm:w-[13%]" />
+                    <col className="hidden w-[12%] sm:table-column" />
+                    <col className="hidden w-[22%] lg:table-column" />
+                    <col className="hidden w-[8%] md:table-column" />
+                    <col className="w-[42%] sm:w-[11%]" />
+                  </colgroup>
                   <thead>
                     <tr className="border-b border-border font-mono text-caption uppercase tracking-widest text-muted-foreground">
-                      <th scope="col" className="whitespace-nowrap px-4 py-3">Nº</th>
-                      <th scope="col" className="px-4 py-3">Avería</th>
-                      <th scope="col" className="whitespace-nowrap px-4 py-3">Estado</th>
-                      <th scope="col" className="hidden whitespace-nowrap px-4 py-3 md:table-cell">Prioridad</th>
-                      <th scope="col" className="hidden whitespace-nowrap px-4 py-2.5 xl:table-cell">Asignado</th>
-                      <th scope="col" className="hidden px-4 py-3 xl:table-cell">SLA / envío</th>
-                      <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Fecha</th>
-                      <th scope="col" className="w-[27rem] whitespace-nowrap px-4 py-2.5">Acciones</th>
+                      <th scope="col" className="px-3 py-3 sm:px-4">Avería</th>
+                      <th scope="col" className="whitespace-nowrap px-3 py-3">Estado</th>
+                      <th scope="col" className="hidden whitespace-nowrap px-3 py-3 sm:table-cell">Asignado</th>
+                      <th scope="col" className="hidden px-3 py-3 lg:table-cell">SLA / envío</th>
+                      <th scope="col" className="hidden whitespace-nowrap px-3 py-3 md:table-cell">Fecha</th>
+                      <th scope="col" className="whitespace-nowrap px-3 py-3 sm:px-4">Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     {visibles.map((t) => (
                       <tr key={t.id} className="diferido-fila border-b border-border align-middle transition last:border-0 hover:bg-muted/40">
-                        <td className="whitespace-nowrap px-4 py-2.5 font-mono text-caption font-semibold text-primary">{numeroIncidencia(t.id)}</td>
-                        <td className="max-w-md px-4 py-2.5">
-                          <p className="truncate font-semibold" title={t.titulo}>{t.titulo}</p>
-                          <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground">
-                            {t.cliente} · {t.categoria}
+                        <td className="min-w-0 px-3 py-2.5 sm:px-4">
+                          <p className="truncate font-semibold" title={t.titulo}>
+                            <span className="mr-2 font-mono text-caption font-semibold text-primary">{numeroIncidencia(t.id)}</span>
+                            {t.titulo}
                           </p>
-                          <span className="mt-1.5 flex xl:hidden">{pillsSlaEnvio(t)}</span>
+                          <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground">
+                            {t.cliente} · {t.categoria} · Prioridad {t.prioridad}
+                          </p>
+                          <span className="mt-1.5 flex lg:hidden">{pillsSlaEnvio(t)}</span>
                         </td>
-                        <td className="px-4 py-2.5">{pillEstado(t)}</td>
-                        <td className="hidden px-4 py-2.5 md:table-cell">{pillPrioridad(t)}</td>
-                        <td className="hidden whitespace-nowrap px-4 py-2.5 xl:table-cell">{t.tecnico}</td>
-                        <td className="hidden px-4 py-2.5 xl:table-cell">{pillsSlaEnvio(t)}</td>
-                        <td className="hidden whitespace-nowrap px-4 py-2.5 font-mono text-caption text-muted-foreground lg:table-cell">{fechaCorta(t.creadaEn)}</td>
-                        <td className="whitespace-nowrap px-4 py-2.5">{acciones(t)}</td>
+                        <td className="px-3 py-2.5">{pillEstado(t)}</td>
+                        <td className="hidden truncate whitespace-nowrap px-3 py-2.5 sm:table-cell" title={t.tecnico}>{t.tecnico}</td>
+                        <td className="hidden min-w-0 px-3 py-2.5 lg:table-cell">{pillsSlaEnvio(t)}</td>
+                        <td className="hidden whitespace-nowrap px-3 py-2.5 font-mono text-caption text-muted-foreground md:table-cell">{fechaCorta(t.creadaEn)}</td>
+                        <td className="px-3 py-2.5 sm:px-4">{acciones(t)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -788,7 +776,7 @@ export default function Home() {
                       {pillEstado(t)}{pillPrioridad(t)}
                     </div>
                     {pillsSlaEnvio(t)}
-                    <div className="mt-auto border-t border-border pt-2.5">{acciones(t)}</div>
+                    <div className="mt-auto flex justify-end border-t border-border pt-2.5">{acciones(t)}</div>
                   </article>
                 ))}
               </section>
