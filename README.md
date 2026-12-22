@@ -120,11 +120,13 @@ servidor. Si la API no responde, la pantalla lo avisa y entra en modo
 local de demostración, sin guardar en servidor.
 
 Endpoints:
-- `GET /api/tickets` — listado paginado en servidor (page/pageSize
-  10/25/50, búsqueda, estado, prioridad, asignado/sin asignar,
+- `GET /api/tickets` — listado por tandas en servidor (page/pageSize
+  5/10/25/50, búsqueda, estado, prioridad, asignado/sin asignar,
   categoría, fuera de SLA, con envío en curso y ordenación), con
-  métricas globales agregadas y filas mínimas sin comentarios ni
-  historial. Sesión requerida; el cliente solo ve las suyas.
+  métricas globales agregadas en la primera tanda y filas mínimas sin
+  comentarios ni historial. Las tandas siguientes usan `?resumen=0`
+  y devuelven solo las filas. Sesión requerida; el cliente solo ve
+  las suyas.
 - Estados de carga: skeleton propio por plantilla (acceso, dashboard, detalle, coordinación y llamadas) según haya sesión o no —al recargar sin login se ve el de la pantalla de acceso, nunca el del dashboard—, spinners en botones y selectores al guardar, y respeto a `prefers-reduced-motion`.
 - `POST /api/tickets` — crear (sesión requerida).
 - `PATCH /api/tickets` — estado/prioridad (agente, coordinador o admin); reasignar solo coordinador o admin, a un usuario asignable o sin asignar; el agente solo se autoasigna al cambiar el estado.
@@ -135,9 +137,10 @@ Endpoints:
 - `DELETE /api/tickets` — borrar (creador, coordinador o admin).
 - `POST /api/tickets/[id]/comments` — comentar (sesión requerida).
 - `GET /api/tickets/[id]` — detalle de una incidencia (sesión
-  requerida; cliente solo las suyas), con comentarios e histórico
-  limitados (`?comentarios=50&historico=50`, «mostrar más» en la UI)
-  y sin eventos de llamada para el cliente.
+  requerida; cliente solo las suyas), con la primera tanda de
+  comentarios e histórico (10 y 10, techo 50) y sin eventos de
+  llamada para el cliente. `GET /api/tickets/[id]/detalle?tipo=
+  comentarios|historial&pagina=2` devuelve las tandas siguientes.
 - `GET/PATCH /api/notifications` — notificaciones propias paginadas
   («cargar más») y marcar leídas (una o todas).
 - `GET/POST/DELETE /api/templates` — plantillas propias de respuesta rápida (solo agente/coordinador/admin, solo las propias).
@@ -189,11 +192,37 @@ para los ejemplos actuales:
   pulsar Ver, así el listado no trae comentarios/historial de todas
   las averías. En coordinación igual: resumen por agente y detalle
   completo al pulsar «Ver».
-- **Paginación en servidor** en incidencias, agentes, llamadas,
-  notificaciones y usuarios (10/25/50 por página, «Mostrando X–Y de
-  Z»), con búsqueda, filtros, ordenación y botón de limpiar filtros.
-  Las métricas y totales son globales (agregados count/groupBy), no
-  de la página visible.
+- **Carga progresiva al hacer scroll** en incidencias, agentes y
+  llamadas: la primera carga trae solo la primera tanda (5/10/25/50
+  por tanda) y, al acercarte al final (IntersectionObserver con
+  margen anticipado), se pide la siguiente al servidor y se añade
+  sin recargar ni perder la posición. Controles «Mostrando X de Z»,
+  selector de tanda, skeletons de filas mientras carga, «Ya están
+  todas» al final y botón «Cargar más» como alternativa accesible.
+  Al cambiar búsqueda/filtros/orden/vista/tamaño se reinicia a la
+  primera tanda y las respuestas obsoletas se descartan (guarda de
+  secuencia, sin duplicados por id). Las métricas y totales son
+  globales (agregados count/groupBy) y solo viajan en la primera
+  tanda (`?resumen=0` en las siguientes). Notificaciones igual
+  dentro de su desplegable con scroll. Usuarios de admin mantienen
+  paginación clásica.
+- **Descarga de lo fuera de pantalla** con `content-visibility:
+  auto` y `contain-intrinsic-size` (clases `diferido-fila`,
+  `diferido-tarjeta`, `diferido-elemento`, `diferido-seccion`) en
+  filas, tarjetas, comentarios, eventos y llamadas: el navegador no
+  renderiza lo que está lejos del viewport y lo recupera al volver.
+  Se descartó la virtualización completa porque las tablas tienen
+  alturas variables y columnas que se ocultan según el ancho;
+  virtualizar pondría en riesgo la tabla, la accesibilidad y el
+  botón «Ver».
+- **Popup y detalle por tandas**: comentarios, historial y llamadas
+  vinculadas empiezan con 10 y cargan más al hacer scroll dentro
+  del popup/página (sentinel + botón de reserva), con totales por
+  rol (el cliente no cuenta eventos de llamada).
+- **Acciones de fila compactas**: Ver, estado, asignado y borrar
+  (icono discreto con confirmación) en una sola línea horizontal,
+  para que las filas sean bajas y densas; en tarjetas, barra de
+  acciones horizontal en el pie.
 - **Vista tabla compacta o tarjetas/lista** en dashboard,
   coordinación y llamadas; tabla por defecto para volumen y
   preferencia recordada en el navegador. Barra de herramientas fija
@@ -209,12 +238,15 @@ para los ejemplos actuales:
   correcta («1 llamada resuelta», «0 llamadas resueltas») y el
   cliente no ve llamadas ni eventos de llamada en historial ni popup.
 
-Para probarlo como Marta (mlopez / demo1234): en el dashboard cambia
-entre tabla y tarjetas, filtra por estado/asignado/SLA, busca por
-número y pulsa «Ver» en una avería para ver su popup; en
-coordinación busca/filtra agentes y pulsa «Ver» en uno; en llamadas
-filtra por tipificación/agente y pagina. Como cliente (lgarcia /
-demo1234) el popup no muestra llamadas ni eventos de llamada.
+Para probarlo como Marta (mlopez / demo1234): en el dashboard pon
+«Por tanda» a 5 y baja haciendo scroll: se irán añadiendo tandas
+hasta «Ya están todas» (unas 80 averías/interacciones con las
+históricas). Filtra por estado/prioridad/categoría (prueba
+«Activación» o «Consulta») y ordena por fecha para ver 2024, 2025 y
+2026; pulsa «Ver» en una antigua y en una reciente. En llamadas,
+tanda 5 y scroll igual; en coordinación, scroll para agentes. Como
+cliente (lgarcia / demo1234) solo ves tus averías y el popup no
+muestra llamadas ni eventos de llamada.
 
 ### Datos de volumen para QA local (opcional)
 Script explícito que genera muchos agentes/averías/llamadas demo
@@ -235,8 +267,14 @@ sobreviven a reinicios de la app y a nuevos despliegues. Configura
 `DATABASE_URL`, ejecuta `npm run db:push` y `npm run db:seed`.
 El seed es idempotente y no pisa datos: solo crea los registros demo
 que faltan (usuarios, categorías, 10 incidencias de ejemplo con id
-fijo, comentarios, histórico, notificaciones, envíos y 6 registros
-de llamada de ejemplo con tipificación y resultado variados) y nunca
+fijo, comentarios, histórico, notificaciones, envíos, 6 registros
+de llamada de ejemplo y unas 70 interacciones históricas con ids
+`seed-historica-001…070`: 12 de 2024, 24 de 2025 y 34 de distintos
+meses de 2026, mezcla de averías y consultas de ayuda —activar
+Netflix/HBO/Disney+/Prime Video, conectar el Wi-Fi, configurar el
+mando…— con categorías Consulta/Activación/Configuración, clientes
+ficticios variados sin contraseña, casi todas resueltas y solo una
+abierta y una en curso recientes, para unas 80 en total) y nunca
 actualiza los que ya existen, así que los cambios hechos desde la app
 y las contraseñas ya fijadas se mantienen despliegue tras despliegue.
 La única excepción es rellenar la contraseña de una cuenta demo si
@@ -266,6 +304,7 @@ motivo, tiempo medio de resolución, envíos de equipos, apartado de
 SLA con tiempo y barra de progreso, estadísticas por agente, panel de
 coordinación para ver cómo van los agentes, tipificación y registro
 de llamada con métricas y desglose, panel de admin de usuarios,
-listados escalables con paginación/filtros/vista tabla o tarjetas y
-popup «Ver» por avería y por agente, avisos visuales y tests de
-lógica y validación.
+listados escalables con carga progresiva al hacer scroll, filtros,
+vista tabla o tarjetas, popup «Ver» por avería y por agente,
+acciones de fila compactas, unas 80 averías/interacciones demo
+históricas, avisos visuales y tests de lógica y validación.
