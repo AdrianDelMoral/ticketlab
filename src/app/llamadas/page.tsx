@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
@@ -15,13 +15,15 @@ import {
   MetricasLlamadasCards, TablaLlamadas,
   type DatosNuevaLlamada, type IncidenciaVinculable,
 } from "@/components/LlamadasUI";
-import { ControlesPaginacion, SelectorVista } from "@/components/ListadosUI";
+import { ControlesScrollProgresivo, SelectorVista } from "@/components/ListadosUI";
+import { acumularSinDuplicados, esRespuestaVigente, siguientePagina } from "@/lib/scroll-progresivo";
 import { metaPaginacion, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
 import { ORDENES_LLAMADAS } from "@/lib/listados";
 
-// Tipificación y registro de llamada para volumen: paginación,
-// búsqueda y filtros en servidor, métricas/desglose globales, vista
-// tabla compacta o lista. Solo soporte (cliente 403 también por API).
+// Tipificación y registro de llamada para volumen: carga progresiva
+// al hacer scroll, búsqueda y filtros en servidor, métricas/desglose
+// globales en la primera tanda, vista tabla compacta o lista. Solo
+// soporte (cliente 403 también por API).
 // Desde el detalle/popup se llega con ?incidencia=<id> preseleccionada.
 
 function Llamadas() {
@@ -41,10 +43,13 @@ function Llamadas() {
   const [filtroResultado, setFiltroResultado] = useState("TODOS");
   const [filtroAgente, setFiltroAgente] = useState("");
   const [orden, setOrden] = useState("recientes");
-  const [pagina, setPagina] = useState(1);
+  const [paginaCargada, setPaginaCargada] = useState(1);
+  const [cargandoMas, setCargandoMas] = useState(false);
   const [tamano, setTamano] = useState(25);
   const [vista, setVista] = useState<VistaListado>("tabla");
   const [cargandoLista, setCargandoLista] = useState(false);
+  const secuenciaRef = useRef(0);
+  const cargandoMasRef = useRef(false);
 
   useEffect(() => {
     setVista(vistaValida(window.localStorage.getItem("ticketlab:vista-llamadas")));
@@ -52,39 +57,65 @@ function Llamadas() {
   const cambiarVista = (v: VistaListado) => {
     setVista(v);
     window.localStorage.setItem("ticketlab:vista-llamadas", v);
+    secuenciaRef.current += 1;
+    setPaginaCargada(1);
+    setLlamadas([]);
   };
 
-  const cargar = useCallback(async () => {
-    const q = new URLSearchParams({ page: String(pagina), pageSize: String(tamano), orden });
+  const cargar = useCallback(async (
+    paginaObjetivo = 1,
+    anadir = false,
+    secuencia = secuenciaRef.current,
+  ) => {
+    const q = new URLSearchParams({ page: String(paginaObjetivo), pageSize: String(tamano), orden });
     if (busqueda.trim()) q.set("q", busqueda.trim());
     if (filtroTipificacion !== "TODAS") q.set("tipificacion", filtroTipificacion);
     if (filtroResultado !== "TODOS") q.set("resultado", filtroResultado);
     if (filtroAgente.trim()) q.set("agente", filtroAgente.trim());
-    if (incidenciaParam) q.set("incidencia", incidenciaParam);
+    if (incidenciaParam && !anadir) q.set("incidencia", incidenciaParam);
+    if (anadir) q.set("resumen", "0");
     const r = await fetch(`/api/calls?${q}`);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "No se pudo cargar el registro de llamadas.");
-    setLlamadas((d.calls as LlamadaApi[]).map(llamadaDesdeApi));
+    if (!esRespuestaVigente(secuencia, secuenciaRef.current)) return;
+    const nuevas = (d.calls as LlamadaApi[]).map(llamadaDesdeApi);
+    setLlamadas((prev) => anadir && prev
+      ? acumularSinDuplicados(prev, nuevas, (l) => l.id)
+      : nuevas);
     setPagination(d.pagination as Paginacion);
-    if (d.pagination.page !== pagina) setPagina(d.pagination.page);
-    setMetricas(d.metricas as MetricasLlamadas);
-    setDesglose(d.desglose as DesgloseTipificacion[]);
-    setPreseleccionada((d.incidenciaPreseleccionada as IncidenciaVinculable | null) ?? null);
+    setPaginaCargada(d.pagination.page);
+    if (d.metricas) setMetricas(d.metricas as MetricasLlamadas);
+    if (d.desglose) setDesglose(d.desglose as DesgloseTipificacion[]);
+    if (!anadir) setPreseleccionada((d.incidenciaPreseleccionada as IncidenciaVinculable | null) ?? null);
     setError("");
-  }, [pagina, tamano, orden, busqueda, filtroTipificacion, filtroResultado, filtroAgente, incidenciaParam]);
+  }, [tamano, orden, busqueda, filtroTipificacion, filtroResultado, filtroAgente, incidenciaParam]);
 
   useEffect(() => {
     if (!rol || !puedeVerLlamadas(rol)) return;
     let vivo = true;
+    secuenciaRef.current += 1;
+    const secuencia = secuenciaRef.current;
+    setPaginaCargada(1);
     setCargandoLista(true);
     const t = setTimeout(() => {
-      cargar()
+      cargar(1, false, secuencia)
         .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar el registro."); })
         .finally(() => { if (vivo) setCargandoLista(false); });
     }, llamadas ? 300 : 0);
     return () => { vivo = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rol, cargar]);
+  }, [rol, cargar, vista]);
+
+  const cargarMas = () => {
+    if (cargandoMasRef.current || cargandoLista || !llamadas) return;
+    const siguiente = siguientePagina(paginaCargada, llamadas.length, pagination.total);
+    if (siguiente === null) return;
+    cargandoMasRef.current = true;
+    setCargandoMas(true);
+    cargar(siguiente, true, secuenciaRef.current)
+      .catch((e) => setError(e instanceof Error ? e.message : "No se pudo cargar la siguiente tanda."))
+      .finally(() => { cargandoMasRef.current = false; setCargandoMas(false); });
+  };
 
   async function registrar(datos: DatosNuevaLlamada) {
     const r = await fetch("/api/calls", {
@@ -101,9 +132,10 @@ function Llamadas() {
     if (!r.ok) throw new Error(d.error || "La API devolvió un error.");
     setError("");
     setAviso("Llamada registrada y guardada en PostgreSQL.");
-    setPagina(1);
+    setPaginaCargada(1);
     setOrden("recientes");
-    await cargar().catch(() => {});
+    secuenciaRef.current += 1;
+    await cargar(1, false, secuenciaRef.current).catch(() => {});
   }
 
   if (status === "loading") return (
@@ -132,9 +164,9 @@ function Llamadas() {
   const hayFiltros = Boolean(busqueda || filtroTipificacion !== "TODAS" || filtroResultado !== "TODOS" || filtroAgente);
   const limpiar = () => {
     setBusqueda(""); setFiltroTipificacion("TODAS"); setFiltroResultado("TODOS");
-    setFiltroAgente(""); setOrden("recientes"); setPagina(1);
+    setFiltroAgente(""); setOrden("recientes"); setPaginaCargada(1);
   };
-  const alCambiarFiltro = () => setPagina(1);
+  const alCambiarFiltro = () => setPaginaCargada(1);
 
   return (
     <main className="mx-auto max-w-7xl px-5 py-10">
@@ -155,8 +187,8 @@ function Llamadas() {
       <h1 className="mt-3 font-display text-5xl leading-tight">Tipificación y registro de llamada</h1>
       <p className="mt-3 max-w-2xl text-muted-foreground">
         Cada llamada queda registrada con su tipificación, resultado, resumen y
-        próxima acción, vinculada a una incidencia si la hay. Listado paginado
-        en servidor, pensado para miles de llamadas.
+        próxima acción, vinculada a una incidencia si la hay. Listado con carga progresiva al hacer scroll,
+        pensado para miles de llamadas sin traerlas todas de golpe.
       </p>
       {aviso && <p role="status" className="mt-4 rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
       {error && <p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
@@ -246,10 +278,11 @@ function Llamadas() {
             <ListaLlamadas llamadas={llamadas} vacio="" />
           )}
 
-          <ControlesPaginacion pagination={pagination} sustantivo="llamada"
-            cargando={cargandoLista}
-            onPagina={setPagina}
-            onTamano={(n) => { setTamano(n); setPagina(1); }} />
+          <ControlesScrollProgresivo cargados={llamadas.length} total={pagination.total}
+            sustantivo="llamada" tamano={tamano}
+            cargando={cargandoLista} cargandoMas={cargandoMas}
+            onCargarMas={cargarMas}
+            onTamano={(n) => { setTamano(n); setPaginaCargada(1); }} />
         </>
       )}
     </main>
