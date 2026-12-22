@@ -2,14 +2,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { RegistroLlamada, Ticket, User } from "@/lib/model";
-import { estadoHaciaApi, ticketDesdeApi, type TicketApi } from "@/lib/api-tickets";
+import { estadoHaciaApi, ticketDesdeApi, type ActividadApi, type ComentarioApi, type TicketApi } from "@/lib/api-tickets";
+import { TANDA_DETALLE, acumularSinDuplicados, fusionarCronologico } from "@/lib/scroll-progresivo";
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar } from "@/lib/roles";
 import { infoSla } from "@/lib/ticket-utils";
 import { eventosVisibles } from "@/lib/ticket-detalle";
 import { numeroIncidencia, plural } from "@/lib/paginacion";
 import PlantillasRespuesta from "@/components/PlantillasRespuesta";
 import { Skeleton, Spinner } from "@/components/Cargando";
-import { SelectorAsignable } from "@/components/ListadosUI";
+import { FilasCargando, SelectorAsignable, SentinelCarga } from "@/components/ListadosUI";
 import { ListaLlamadas } from "@/components/LlamadasUI";
 import { llamadaDesdeApi, type LlamadaApi } from "@/lib/llamadas";
 import { etiquetaHistorico, filtrarHistorico, historicoCompleto } from "@/lib/plantillas";
@@ -19,9 +20,11 @@ import {
 } from "@/lib/resolucion";
 
 // Popup «Ver» de una avería: el listado es un resumen limpio para
-// volumen (sin historial ni comentarios de entrada) y toda la
-// información se carga bajo demanda al abrir, desde el endpoint de
-// detalle. La página /incidencias/[id] se mantiene para enlaces
+// volumen (sin historial ni comentarios de entrada) y la información
+// se carga bajo demanda al abrir. Comentarios, historial y llamadas
+// llegan por tandas de 10 conforme se hace scroll dentro del popup
+// (sentinel + botón de reserva), sin traer historiales enormes de
+// golpe. La página /incidencias/[id] se mantiene para enlaces
 // directos («Abrir página completa»).
 
 const fecha = (iso?: string | null) =>
@@ -50,18 +53,19 @@ export default function DetalleIncidenciaModal({
   const [guardando, setGuardando] = useState("");
   const [comentario, setComentario] = useState("");
   const [filtroHistorico, setFiltroHistorico] = useState("TODOS");
-  const [limiteComentarios, setLimiteComentarios] = useState(50);
-  const [limiteHistorico, setLimiteHistorico] = useState(50);
+  const [paginaComentarios, setPaginaComentarios] = useState(1);
+  const [paginaHistorico, setPaginaHistorico] = useState(1);
+  const [cargandoTanda, setCargandoTanda] = useState("");
   const [motivoReapertura, setMotivoReapertura] = useState("SIGUE_FALLANDO");
   const [detalleReapertura, setDetalleReapertura] = useState("");
   const cerrarRef = useRef<HTMLButtonElement>(null);
+  const cuerpoRef = useRef<HTMLDivElement>(null);
+  const tandaRef = useRef("");
   const focoPrevio = useRef<Element | null>(null);
 
-  const cargar = useCallback(async (limC: number, limH: number) => {
+  const cargar = useCallback(async () => {
     if (!resumen.apiId) return;
-    const r = await fetch(
-      `/api/tickets/${resumen.apiId}?comentarios=${limC}&historico=${limH}`,
-    );
+    const r = await fetch(`/api/tickets/${resumen.apiId}`);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "No se pudo cargar la avería.");
     setTicket(ticketDesdeApi(d as TicketApi));
@@ -83,11 +87,11 @@ export default function DetalleIncidenciaModal({
 
   useEffect(() => {
     let vivo = true;
-    cargar(50, 50).catch((e) => {
+    cargar().catch((e) => {
       if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar la avería.");
     });
     if (resumen.apiId && user.rol !== "cliente") {
-      fetch(`/api/calls?ticketId=${encodeURIComponent(resumen.apiId)}&page=1&pageSize=10`)
+      fetch(`/api/calls?ticketId=${encodeURIComponent(resumen.apiId)}&page=1&pageSize=${TANDA_DETALLE}&resumen=0`)
         .then(async (r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (!vivo || !d) return;
@@ -116,6 +120,67 @@ export default function DetalleIncidenciaModal({
     if (!r.ok) throw new Error(d.error || "La API devolvió un error.");
     return method === "DELETE" ? null : (d as TicketApi);
   }
+
+  // Al mutar, la API devuelve solo la última tanda: se fusiona con lo
+  // ya cargado para no perder tandas anteriores ni duplicar.
+  const aplicarTicket = (r: TicketApi) => {
+    const nuevo = ticketDesdeApi(r);
+    setTicket((prev) => prev ? {
+      ...nuevo,
+      comentarios: fusionarCronologico(prev.comentarios, nuevo.comentarios, (c) => c.id, (c) => c.fecha),
+      actividades: fusionarCronologico(prev.actividades ?? [], nuevo.actividades ?? [], (a) => a.id, (a) => a.fecha),
+    } : nuevo);
+  };
+
+  const cargarTanda = async (tipo: "comentarios" | "historial" | "llamadas") => {
+    if (!resumen.apiId || tandaRef.current) return;
+    tandaRef.current = tipo;
+    setCargandoTanda(tipo);
+    try {
+      if (tipo === "llamadas") {
+        const siguiente = llamadasPagina + 1;
+        const r = await fetch(`/api/calls?ticketId=${encodeURIComponent(resumen.apiId)}&page=${siguiente}&pageSize=${TANDA_DETALLE}&resumen=0`);
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "No se pudieron cargar más llamadas.");
+        setLlamadas((prev) => acumularSinDuplicados(prev ?? [], (d.calls as LlamadaApi[]).map(llamadaDesdeApi), (l) => l.id));
+        setLlamadasTotal(d.pagination?.total ?? llamadasTotal);
+        setLlamadasPagina(siguiente);
+        return;
+      }
+      const pagina = (tipo === "comentarios" ? paginaComentarios : paginaHistorico) + 1;
+      const r = await fetch(`/api/tickets/${resumen.apiId}/detalle?tipo=${tipo}&pagina=${pagina}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudo cargar la siguiente tanda.");
+      if (tipo === "comentarios") {
+        const nuevos = (d.items as ComentarioApi[]).map((c) => ({
+          id: c.id, ticketId: resumen.id, autor: c.author.name,
+          autorId: c.authorId ?? c.author.id, texto: c.body, fecha: c.createdAt,
+        }));
+        setTicket((prev) => prev ? {
+          ...prev,
+          comentarios: fusionarCronologico(prev.comentarios, nuevos, (c) => c.id, (c) => c.fecha),
+          comentariosTotal: d.total,
+        } : prev);
+        setPaginaComentarios(pagina);
+      } else {
+        const nuevos = (d.items as ActividadApi[]).map((a) => ({
+          id: a.id, tipo: a.type, descripcion: a.description,
+          autor: a.author?.name ?? "Sistema", autorId: a.authorId ?? a.author?.id ?? null, fecha: a.createdAt,
+        }));
+        setTicket((prev) => prev ? {
+          ...prev,
+          actividades: fusionarCronologico(prev.actividades ?? [], nuevos, (a) => a.id, (a) => a.fecha),
+          actividadesTotal: d.total,
+        } : prev);
+        setPaginaHistorico(pagina);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo cargar la siguiente tanda.");
+    } finally {
+      tandaRef.current = "";
+      setCargandoTanda("");
+    }
+  };
 
   const t = ticket ?? resumen;
   const sla = ticket ? infoSla(ticket) : infoSla(resumen);
@@ -148,7 +213,7 @@ export default function DetalleIncidenciaModal({
           </button>
         </header>
 
-        <div className="modal-cuerpo">
+        <div ref={cuerpoRef} className="modal-cuerpo">
           {aviso && <p role="status" className="rounded-control bg-success-soft px-4 py-3 font-semibold text-success">{aviso}</p>}
           {error && <p role="alert" className="rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
           {!ticket && !error && (
@@ -206,7 +271,7 @@ export default function DetalleIncidenciaModal({
                           id: t.apiId, status: estadoHaciaApi(e.target.value as Ticket["estado"]),
                           assigneeId: user.id || undefined,
                         });
-                        if (r) setTicket(ticketDesdeApi(r));
+                        if (r) aplicarTicket(r);
                         setAviso(`Avería ${numeroIncidencia(t.id)} ahora está ${e.target.value}.`);
                         onCambio();
                       })}
@@ -222,7 +287,7 @@ export default function DetalleIncidenciaModal({
                       const r = await llamarApi("/api/tickets", "PATCH", {
                         id: t.apiId, assigneeId: idElegido || null,
                       });
-                      if (r) setTicket(ticketDesdeApi(r));
+                      if (r) aplicarTicket(r);
                       setAviso(idElegido
                         ? `Avería ${numeroIncidencia(t.id)} asignada a ${persona?.nombre ?? "otra persona"}.`
                         : `Avería ${numeroIncidencia(t.id)} sin asignar.`);
@@ -274,7 +339,7 @@ export default function DetalleIncidenciaModal({
                       const r = await llamarApi(`/api/tickets/${t.apiId}/reopen`, "POST", {
                         motivo: motivoReapertura, detalle: detalleReapertura.trim(),
                       });
-                      if (r) setTicket(ticketDesdeApi(r));
+                      if (r) aplicarTicket(r);
                       setDetalleReapertura("");
                       setAviso("Avería reabierta con su motivo en el historial.");
                       onCambio();
@@ -303,7 +368,7 @@ export default function DetalleIncidenciaModal({
                         disabled={!!guardando}
                         onChange={(ev) => accion(`envio-${e.id}`, async () => {
                           const r = await llamarApi(`/api/shipments/${e.id}`, "PATCH", { status: ev.target.value });
-                          if (r) setTicket(ticketDesdeApi(r));
+                          if (r) aplicarTicket(r);
                           onCambio();
                         })}
                         className="w-auto cursor-pointer rounded-control border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
@@ -328,19 +393,19 @@ export default function DetalleIncidenciaModal({
                   ) : (
                     <>
                       <ListaLlamadas llamadas={llamadas} vacio="" />
-                      {llamadas.length < llamadasTotal && (
-                        <button type="button" disabled={guardando === "mas-llamadas"}
-                          onClick={() => accion("mas-llamadas", async () => {
-                            const siguiente = llamadasPagina + 1;
-                            const r = await fetch(`/api/calls?ticketId=${encodeURIComponent(t.apiId!)}&page=${siguiente}&pageSize=10`);
-                            const d = await r.json().catch(() => ({}));
-                            if (!r.ok) throw new Error(d.error || "No se pudieron cargar más llamadas.");
-                            setLlamadas([...llamadas, ...(d.calls as LlamadaApi[]).map(llamadaDesdeApi)]);
-                            setLlamadasPagina(siguiente);
-                          })}
+                      <SentinelCarga activo={llamadas.length < llamadasTotal && cargandoTanda !== "llamadas"}
+                        raizRef={cuerpoRef} onVisible={() => cargarTanda("llamadas")} />
+                      {cargandoTanda === "llamadas" && <FilasCargando filas={2} etiqueta="Cargando más llamadas" />}
+                      {llamadas.length < llamadasTotal ? (
+                        <button type="button" disabled={cargandoTanda === "llamadas"}
+                          onClick={() => cargarTanda("llamadas")}
                           className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                          {guardando === "mas-llamadas" ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Mostrar más llamadas (${llamadas.length} de ${llamadasTotal})`}
+                          {cargandoTanda === "llamadas" ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Cargar más llamadas (${llamadas.length} de ${llamadasTotal})`}
                         </button>
+                      ) : llamadasTotal > TANDA_DETALLE && (
+                        <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                          Ya están todas ({llamadas.length} de {llamadasTotal})
+                        </p>
                       )}
                     </>
                   )}
@@ -356,21 +421,24 @@ export default function DetalleIncidenciaModal({
                 </h3>
                 {t.comentarios.length === 0 && <p className="text-muted-foreground">Todavía no hay comentarios.</p>}
                 {t.comentarios.map((c) => (
-                  <p key={c.id} className="border-t border-border pt-2 text-sm">
+                  <p key={c.id} className="diferido-elemento border-t border-border pt-2 text-sm">
                     <strong>{c.autor}:</strong> {c.texto}
                     <span className="block font-mono text-caption text-muted-foreground">{fecha(c.fecha)}</span>
                   </p>
                 ))}
-                {(t.comentariosTotal ?? 0) > t.comentarios.length && (
-                  <button type="button" disabled={guardando === "mas-comentarios"}
-                    onClick={() => accion("mas-comentarios", async () => {
-                      const nuevo = limiteComentarios + 50;
-                      setLimiteComentarios(nuevo);
-                      await cargar(nuevo, limiteHistorico);
-                    })}
+                <SentinelCarga activo={(t.comentariosTotal ?? 0) > t.comentarios.length && cargandoTanda !== "comentarios"}
+                  raizRef={cuerpoRef} onVisible={() => cargarTanda("comentarios")} />
+                {cargandoTanda === "comentarios" && <FilasCargando filas={2} etiqueta="Cargando más comentarios" />}
+                {(t.comentariosTotal ?? 0) > t.comentarios.length ? (
+                  <button type="button" disabled={cargandoTanda === "comentarios"}
+                    onClick={() => cargarTanda("comentarios")}
                     className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                    Mostrar más comentarios ({t.comentarios.length} de {t.comentariosTotal})
+                    {cargandoTanda === "comentarios" ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Cargar más comentarios (${t.comentarios.length} de ${t.comentariosTotal})`}
                   </button>
+                ) : (t.comentariosTotal ?? 0) > TANDA_DETALLE && (
+                  <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                    Ya están todos ({t.comentarios.length} de {t.comentariosTotal})
+                  </p>
                 )}
                 {user.rol !== "cliente" && (
                   <PlantillasRespuesta idBase="modal" cliente={t.cliente}
@@ -382,7 +450,7 @@ export default function DetalleIncidenciaModal({
                     if (!comentario.trim()) return;
                     accion("comentar", async () => {
                       const r = await llamarApi(`/api/tickets/${t.apiId}/comments`, "POST", { body: comentario.trim() });
-                      if (r) setTicket(ticketDesdeApi(r));
+                      if (r) aplicarTicket(r);
                       setComentario("");
                       setAviso("Comentario añadido.");
                       onCambio();
@@ -422,7 +490,7 @@ export default function DetalleIncidenciaModal({
                 {eventos.length === 0 && <p className="text-muted-foreground">Sin eventos de este tipo.</p>}
                 <ol className="relative ml-2 grid gap-4 border-l border-border pl-5">
                   {eventos.map((a) => (
-                    <li key={a.id} className="relative">
+                    <li key={a.id} className="diferido-elemento relative">
                       <span aria-hidden="true" className={`absolute -left-[1.65rem] top-1 h-2.5 w-2.5 rounded-full ring-2 ring-card ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive" : "bg-primary"}`} />
                       <p className="flex flex-wrap items-center gap-2">
                         <span className={`pill ${a.tipo === "SLA" || a.tipo === "REAPERTURA" ? "bg-destructive text-primary-foreground" : "bg-accent-soft text-accent"}`}>{etiquetaHistorico(a.tipo)}</span>
@@ -432,16 +500,19 @@ export default function DetalleIncidenciaModal({
                     </li>
                   ))}
                 </ol>
-                {(t.actividadesTotal ?? 0) > historialVisible && (
-                  <button type="button" disabled={guardando === "mas-historico"}
-                    onClick={() => accion("mas-historico", async () => {
-                      const nuevo = limiteHistorico + 50;
-                      setLimiteHistorico(nuevo);
-                      await cargar(limiteComentarios, nuevo);
-                    })}
+                <SentinelCarga activo={(t.actividadesTotal ?? 0) > historialVisible && cargandoTanda !== "historial"}
+                  raizRef={cuerpoRef} onVisible={() => cargarTanda("historial")} />
+                {cargandoTanda === "historial" && <FilasCargando filas={2} etiqueta="Cargando más historial" />}
+                {(t.actividadesTotal ?? 0) > historialVisible ? (
+                  <button type="button" disabled={cargandoTanda === "historial"}
+                    onClick={() => cargarTanda("historial")}
                     className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                    Mostrar más historial ({historialVisible} de {t.actividadesTotal})
+                    {cargandoTanda === "historial" ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Cargar más historial (${historialVisible} de ${t.actividadesTotal})`}
                   </button>
+                ) : (t.actividadesTotal ?? 0) > TANDA_DETALLE && (
+                  <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                    Ya está todo el historial ({historialVisible} de {t.actividadesTotal})
+                  </p>
                 )}
               </section>
               </div>

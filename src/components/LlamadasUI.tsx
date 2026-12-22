@@ -100,7 +100,7 @@ export function ListaLlamadas({ llamadas, vacio }: { llamadas: RegistroLlamada[]
         const pendiente = esRellamadaPendiente(l, ahora);
         const vencida = l.resultado === "RELLAMADA_PROGRAMADA" && !!l.rellamadaEn && !pendiente;
         return (
-          <article key={l.id} className="card grid gap-2 p-5">
+          <article key={l.id} className="card diferido-elemento grid gap-2 p-5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="pill bg-accent-soft text-accent">{etiquetaTipificacion(l.tipificacion)}</span>
               <span className={`pill ${COLOR_RESULTADO[l.resultado] ?? "bg-muted text-foreground"}`}>{etiquetaResultado(l.resultado)}</span>
@@ -155,7 +155,7 @@ export function TablaLlamadas({ llamadas, vacio }: { llamadas: RegistroLlamada[]
             const dia = new Date(l.fecha).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" });
             const hora = new Date(l.fecha).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
             return (
-              <tr key={l.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
+              <tr key={l.id} className="diferido-fila border-b border-border align-middle transition last:border-0 hover:bg-muted/40">
                 <td className="px-3 py-3 font-mono text-caption text-muted-foreground">
                   <span className="block whitespace-nowrap">{dia}</span>
                   <span className="block whitespace-nowrap">{hora} · {l.duracionMin} min</span>
@@ -214,6 +214,8 @@ export function FormularioLlamada({
   const [totalIncidencias, setTotalIncidencias] = useState(0);
   const [buscandoIncidencia, setBuscandoIncidencia] = useState(false);
   const [selectorAbierto, setSelectorAbierto] = useState(false);
+  const [selectorArriba, setSelectorArriba] = useState(false);
+  const [activoIncidencia, setActivoIncidencia] = useState(0);
   const cajaIncidencia = useRef<HTMLDivElement>(null);
   const [resumen, setResumen] = useState("");
   const [proximaAccion, setProximaAccion] = useState("");
@@ -229,7 +231,7 @@ export function FormularioLlamada({
     let vivo = true;
     setBuscandoIncidencia(true);
     const t = setTimeout(() => {
-      fetch(`/api/tickets?q=${encodeURIComponent(busquedaIncidencia)}&pageSize=10&orden=recientes`)
+      fetch(`/api/tickets?q=${encodeURIComponent(busquedaIncidencia)}&pageSize=10&orden=recientes&resumen=0`)
         .then(async (r) => (r.ok ? r.json() : { tickets: [], pagination: { total: 0 } }))
         .then((d) => {
           if (!vivo) return;
@@ -251,6 +253,35 @@ export function FormularioLlamada({
     document.addEventListener("mousedown", cerrar);
     return () => document.removeEventListener("mousedown", cerrar);
   }, []);
+
+  useEffect(() => { setActivoIncidencia(0); }, [busquedaIncidencia, resultadosIncidencia]);
+
+  // Mismo desplegable compacto que el selector de asignado: abre
+  // hacia arriba si no cabe abajo y se maneja con flechas/Enter/Esc.
+  const abrirSelectorIncidencia = (input: HTMLInputElement) => {
+    const rect = input.getBoundingClientRect();
+    setSelectorArriba(window.innerHeight - rect.bottom < 320 && rect.top > window.innerHeight - rect.bottom);
+    setSelectorAbierto(true);
+  };
+  const elegirIncidencia = (t: IncidenciaVinculable) => {
+    setIncidencia(t);
+    setSelectorAbierto(false);
+    setBusquedaIncidencia("");
+  };
+  const alTeclaIncidencia = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!selectorAbierto) abrirSelectorIncidencia(e.currentTarget);
+      const paso = e.key === "ArrowDown" ? 1 : -1;
+      setActivoIncidencia((a) => Math.max(0, Math.min(resultadosIncidencia.length - 1, a + paso)));
+    } else if (e.key === "Enter" && selectorAbierto) {
+      const t = resultadosIncidencia[activoIncidencia];
+      if (t) { e.preventDefault(); elegirIncidencia(t); }
+    } else if (e.key === "Escape" && selectorAbierto) {
+      e.preventDefault();
+      setSelectorAbierto(false);
+    }
+  };
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
@@ -330,29 +361,47 @@ export function FormularioLlamada({
         ) : (
           <>
             <input id="llamada-incidencia" value={busquedaIncidencia}
-              onFocus={() => setSelectorAbierto(true)}
-              onChange={(e) => { setBusquedaIncidencia(e.target.value); setSelectorAbierto(true); }}
+              onFocus={(e) => abrirSelectorIncidencia(e.currentTarget)}
+              onChange={(e) => { setBusquedaIncidencia(e.target.value); abrirSelectorIncidencia(e.currentTarget); }}
+              onKeyDown={alTeclaIncidencia}
               placeholder="Buscar por número (#230), título o cliente…"
+              role="combobox" aria-expanded={selectorAbierto}
+              aria-controls="llamada-incidencia-lista"
+              aria-activedescendant={selectorAbierto && resultadosIncidencia[activoIncidencia]
+                ? `llamada-incidencia-opcion-${activoIncidencia}` : undefined}
               className="input" autoComplete="off" />
             {selectorAbierto && (
-              <span className="absolute left-0 right-0 top-full z-30 mt-2 grid gap-1 rounded-card bg-card p-2 shadow-card ring-1 ring-border">
-                {buscandoIncidencia && (
-                  <span className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
-                    <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Buscando incidencias" /> Buscando…
-                  </span>
-                )}
-                {!buscandoIncidencia && resultadosIncidencia.length === 0 && (
-                  <span className="px-3 py-2 text-sm text-muted-foreground">Ninguna incidencia coincide.</span>
-                )}
-                {resultadosIncidencia.map((t) => (
-                  <button key={t.id} type="button"
-                    onClick={() => { setIncidencia(t); setSelectorAbierto(false); setBusquedaIncidencia(""); }}
-                    className="cursor-pointer rounded-control px-3 py-2 text-left text-sm hover:bg-muted">
-                    <strong>{numeroIncidencia(t.number)}</strong> · {t.title.length > 56 ? `${t.title.slice(0, 56)}…` : t.title}
-                  </button>
-                ))}
+              <span data-selector-panel
+                className={`selector-panel absolute left-0 z-40 w-[min(28rem,calc(100vw-2rem))] ${selectorArriba ? "bottom-full mb-2" : "top-full mt-2"}`}>
+                <span role="listbox" id="llamada-incidencia-lista" aria-label="Incidencias vinculables" className="selector-lista">
+                  {resultadosIncidencia.map((t, i) => (
+                    <button key={t.id} type="button" role="option" tabIndex={-1}
+                      id={`llamada-incidencia-opcion-${i}`}
+                      aria-selected={i === activoIncidencia}
+                      data-activo={i === activoIncidencia}
+                      onMouseEnter={() => setActivoIncidencia(i)}
+                      onClick={() => elegirIncidencia(t)}
+                      className="selector-opcion">
+                      <span aria-hidden="true" className="selector-avatar w-auto min-w-11 px-1.5 font-mono text-[11px]">
+                        {numeroIncidencia(t.number)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-semibold" title={t.title}>{t.title}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{{ ABIERTA: "Abierta", EN_CURSO: "En curso", RESUELTA: "Resuelta" }[t.status] ?? t.status}</span>
+                    </button>
+                  ))}
+                  {buscandoIncidencia && (
+                    <span className="flex h-10 items-center gap-2 px-2 text-sm text-muted-foreground" aria-live="polite">
+                      <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Buscando incidencias" /> Buscando…
+                    </span>
+                  )}
+                  {!buscandoIncidencia && resultadosIncidencia.length === 0 && (
+                    <span className="flex h-10 items-center px-2 text-sm text-muted-foreground">
+                      Sin resultados{busquedaIncidencia.trim() ? ` para «${busquedaIncidencia.trim()}»` : ""}.
+                    </span>
+                  )}
+                </span>
                 {totalIncidencias > resultadosIncidencia.length && (
-                  <span className="px-3 py-1 font-mono text-caption text-muted-foreground">
+                  <span className="border-t border-border px-2 pb-1 pt-1.5 font-mono text-xs text-muted-foreground">
                     Mostrando {resultadosIncidencia.length} de {totalIncidencias}: afina la búsqueda.
                   </span>
                 )}
