@@ -54,7 +54,7 @@
 body { @apply bg-background text-foreground font-sans antialiased; }
 @layer components {
   .card { @apply rounded-card bg-card text-card-foreground shadow-card ring-1 ring-border transition duration-(--duration-normal) ease-out-expo; }
-  .input { @apply w-full rounded-control border border-border bg-card px-4 py-3 text-body text-foreground outline-none transition duration-(--duration-fast) ease-out-expo placeholder:text-muted-foreground focus:border-primary focus:ring-4 focus:ring-ring/15; }
+  .input { @apply w-full rounded-control border border-border bg-card px-4 py-3 text-body text-foreground outline-none transition duration-(--duration-fast) ease-out-expo placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/20; }
   select.input { @apply cursor-pointer; }
   .label { @apply mb-1.5 block text-caption font-semibold text-foreground; }
   .btn-primary { @apply cursor-pointer rounded-control bg-primary px-5 py-3 font-semibold text-primary-foreground transition duration-(--duration-normal) ease-out-expo hover:bg-primary-hover focus:outline-none focus:ring-4 focus:ring-ring/25 disabled:opacity-50; }
@@ -74,7 +74,33 @@ body { @apply bg-background text-foreground font-sans antialiased; }
     @apply grid gap-6 overflow-y-auto px-5 py-6 sm:gap-7 sm:px-8 sm:py-7;
     scrollbar-gutter: stable;
   }
+  /* Desplegable buscable (asignado, incidencia vinculada): panel
+     compacto y proporcionado, borde presente y sombra dura como el
+     popup, buscador integrado con foco del sistema (no rojo) y
+     opciones densas de una línea con scroll interno propio. */
+  .selector-panel {
+    @apply grid gap-1.5 overflow-hidden rounded-card border-2 border-foreground/50 bg-card p-1.5 text-card-foreground;
+    box-shadow: 6px 6px 0 0 var(--color-border);
+    animation: selector-entra 120ms var(--ease-out-expo) both;
+  }
+  .selector-buscador {
+    @apply h-9 w-full rounded-control border border-border bg-background py-0 pl-9 pr-3 text-sm text-foreground outline-none transition duration-(--duration-fast) ease-out-expo placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/25;
+  }
+  .selector-lista {
+    @apply grid max-h-60 gap-0.5 overflow-y-auto pr-1;
+    scrollbar-gutter: stable;
+  }
+  .selector-opcion {
+    @apply flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2 text-left text-sm text-foreground outline-none transition duration-(--duration-fast) ease-out-expo hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40;
+  }
+  .selector-opcion[data-activo="true"] { @apply bg-muted; }
+  .selector-opcion[aria-selected="true"] { @apply bg-primary-soft/10; }
+  .selector-avatar {
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-control bg-muted font-mono text-xs font-bold text-primary;
+  }
 }
+@keyframes selector-entra { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .selector-panel { animation: none; } }
 
 @theme { --font-display: "Instrument Serif", "DM Serif Display", Georgia, serif; --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .hero-noise { background-image: radial-gradient(oklch(0.9 0.02 90 / .14) 1px, transparent 1px); background-size: 22px 22px; }
@@ -101,3 +127,15 @@ button:disabled { cursor: not-allowed; }
   .spinner { animation-duration: 2.4s; }
   .skeleton { animation: none; opacity: .7; }
 }
+
+/* Descarga de lo que queda fuera de pantalla: el navegador no
+   renderiza filas/tarjetas/secciones lejanas al viewport
+   (content-visibility) y las recupera al volver a acercarse, con
+   altura intrínseca reservada para que el scroll no salte. La
+   virtualización completa se descartó: las tablas tienen alturas
+   variables y columnas que se ocultan según ancho, y rompería la
+   tabla y la accesibilidad; esto da el mismo alivio sin riesgo. */
+.diferido-fila { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.diferido-tarjeta { content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.diferido-elemento { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.diferido-seccion { content-visibility: auto; contain-intrinsic-size: auto 360px; }

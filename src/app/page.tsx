@@ -9,15 +9,19 @@ import { signIn, signOut, useSession } from "next-auth/react";
 import { puedeBorrar, puedeCambiarEstado, puedeReasignar, puedeVerCoordinacion, rolDesdeApi } from "@/lib/roles";
 import { AccesoSkeleton, DashboardSkeleton, Spinner } from "@/components/Cargando";
 import { etiquetaEstadoEnvio, etiquetaTipoEnvio, formatearDuracion, tiempoMedioResolucionMs } from "@/lib/resolucion";
-import { ControlesPaginacion, SelectorAsignable, SelectorVista, type PersonaAsignable } from "@/components/ListadosUI";
+import { ControlesPaginacion, ControlesScrollProgresivo, SelectorAsignable, SelectorVista, SentinelCarga, type PersonaAsignable } from "@/components/ListadosUI";
 import DetalleIncidenciaModal from "@/components/DetalleIncidenciaModal";
-import { metaPaginacion, numeroIncidencia, paginar, plural, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
+import { metaPaginacion, numeroIncidencia, plural, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
+import { acumularSinDuplicados, esRespuestaVigente, hayMasPorCargar, siguientePagina } from "@/lib/scroll-progresivo";
 import { ORDENES_INCIDENCIAS } from "@/lib/listados";
 
 // Dashboard pensado para volumen: listado limpio y compacto (sin
-// historial ni comentarios de entrada), paginación/filtros/orden en
-// servidor, vista tabla o tarjetas y botón «Ver» que abre el popup
-// con toda la información de la avería cargada bajo demanda.
+// historial ni comentarios de entrada), carga progresiva al hacer
+// scroll (tandas del servidor conforme te acercas al final, sin
+// traer todo de golpe), filtros/orden en servidor, vista tabla o
+// tarjetas y botón «Ver» que abre el popup con toda la información
+// de la avería cargada bajo demanda. Lo que queda fuera de pantalla
+// se descarga con content-visibility (clases diferido-*).
 
 interface Asignable { id: string; nombre: string; usuario?: string | null; rol: User["rol"]; }
 interface AgenteResumen { id: string; nombre: string; asignadas: number; resueltas: number; fueraSla: number; reaperturas: number; tiempoMedioMs: number | null; }
@@ -51,7 +55,9 @@ export default function Home() {
   const [soloSla, setSoloSla] = useState(false);
   const [soloEnvio, setSoloEnvio] = useState(false);
   const [orden, setOrden] = useState("recientes");
-  const [pagina, setPagina] = useState(1);
+  const [paginaCargada, setPaginaCargada] = useState(1);
+  const [cargandoMas, setCargandoMas] = useState(false);
+  const [cargandoMasNotif, setCargandoMasNotif] = useState(false);
   const [tamano, setTamano] = useState(25);
   const [vista, setVista] = useState<VistaListado>("tabla");
   const [aviso, setAviso] = useState("");
@@ -79,6 +85,11 @@ export default function Home() {
   const [errorApi, setErrorApi] = useState("");
   const [averiaAbierta, setAveriaAbierta] = useState<Ticket | null>(null);
   const primeraCarga = useRef(true);
+  // Guarda anti-obsoletos: cada cambio de filtros/vista/tamaño sube la
+  // secuencia y las respuestas de tandas anteriores se descartan.
+  const secuenciaRef = useRef(0);
+  const cargandoMasRef = useRef(false);
+  const notifScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setVista(vistaValida(window.localStorage.getItem("ticketlab:vista-incidencias")));
@@ -86,10 +97,24 @@ export default function Home() {
   const cambiarVista = (v: VistaListado) => {
     setVista(v);
     window.localStorage.setItem("ticketlab:vista-incidencias", v);
+    // Al cambiar de vista se reinicia a la primera tanda.
+    secuenciaRef.current += 1;
+    setPaginaCargada(1);
+    if (session?.user && !modoLocal) {
+      setCargandoLista(true);
+      cargarLista(1, false, secuenciaRef.current)
+        .catch(() => setErrorApi("No se pudo actualizar el listado. Inténtalo de nuevo."))
+        .finally(() => setCargandoLista(false));
+    }
   };
 
-  const cargarLista = useCallback(async () => {
-    const params = new URLSearchParams({ page: String(pagina), pageSize: String(tamano), orden });
+  const cargarLista = useCallback(async (
+    paginaObjetivo = 1,
+    anadir = false,
+    secuencia = secuenciaRef.current,
+    soloResumen = false,
+  ) => {
+    const params = new URLSearchParams({ page: String(paginaObjetivo), pageSize: String(tamano), orden });
     if (busqueda.trim()) params.set("q", busqueda.trim());
     if (filtroEstado !== "Todas") params.set("estado", ESTADO_API[filtroEstado]);
     if (filtroPrioridad !== "Todas") params.set("prioridad", PRIORIDAD_API[filtroPrioridad]);
@@ -97,25 +122,38 @@ export default function Home() {
     if (filtroCategoria !== "Todas") params.set("categoria", filtroCategoria);
     if (soloSla) params.set("sla", "fuera");
     if (soloEnvio) params.set("envio", "curso");
+    // Las tandas siguientes no repiten métricas/agregados pesados.
+    if (anadir) params.set("resumen", "0");
     const r = await fetch(`/api/tickets?${params}`);
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.source !== "postgresql") throw new Error(d.error || "Sin API");
-    setTickets((d.tickets as TicketApi[]).map(ticketDesdeApi));
-    setPagination(d.pagination as Paginacion);
-    if (d.pagination.page !== pagina) setPagina(d.pagination.page);
-    setMetricasServidor(d.metricas);
-    setTiempoMedioServidor(d.resumen?.tiempoMedioMs ?? null);
-    setAgentesResumen(d.resumen?.agentes ?? []);
+    if (!esRespuestaVigente(secuencia, secuenciaRef.current)) return;
+    if (!soloResumen) {
+      const nuevas = (d.tickets as TicketApi[]).map(ticketDesdeApi);
+      setTickets((prev) => anadir
+        ? acumularSinDuplicados(prev, nuevas, (t) => t.apiId ?? String(t.id))
+        : nuevas);
+      setPagination(d.pagination as Paginacion);
+      setPaginaCargada(d.pagination.page);
+    }
+    if (d.metricas) setMetricasServidor(d.metricas);
+    if (d.resumen) {
+      setTiempoMedioServidor(d.resumen.tiempoMedioMs ?? null);
+      setAgentesResumen(d.resumen.agentes ?? []);
+    }
     if (Array.isArray(d.categorias) && d.categorias.length) setCategoriasApi(d.categorias);
     setErrorApi("");
-  }, [pagina, tamano, orden, busqueda, filtroEstado, filtroPrioridad, filtroAsignado, filtroCategoria, soloSla, soloEnvio]);
+  }, [tamano, orden, busqueda, filtroEstado, filtroPrioridad, filtroAsignado, filtroCategoria, soloSla, soloEnvio]);
 
   useEffect(() => {
     if (!session?.user || modoLocal) return;
     let vivo = true;
+    secuenciaRef.current += 1;
+    const secuencia = secuenciaRef.current;
+    setPaginaCargada(1);
     setCargandoLista(true);
     const t = setTimeout(() => {
-      cargarLista()
+      cargarLista(1, false, secuencia)
         .catch(() => {
           if (!vivo) return;
           if (primeraCarga.current) {
@@ -141,7 +179,7 @@ export default function Home() {
     if (!r.ok) return;
     const d = await r.json();
     const nuevas = (d.notifications as NotificacionApi[]).map(notificacionDesdeApi);
-    setNotificaciones((prev) => acumular ? [...prev, ...nuevas] : nuevas);
+    setNotificaciones((prev) => acumular ? acumularSinDuplicados(prev, nuevas, (n) => n.id) : nuevas);
     setNotifPagination(d.pagination);
     setNoLeidasTotal(d.unread ?? nuevas.filter((n) => !n.leida).length);
   }, []);
@@ -180,13 +218,13 @@ export default function Home() {
     return method === "DELETE" ? null : (d as TicketApi);
   }
   function fallo(e: unknown) { setErrorApi(e instanceof Error ? e.message : "Algo falló al guardar. Inténtalo de nuevo."); }
-  const alCambiarFiltro = () => setPagina(1);
+  const alCambiarFiltro = () => setPaginaCargada(1);
   const hayFiltros = Boolean(busqueda || filtroEstado !== "Todas" || filtroPrioridad !== "Todas" || filtroAsignado !== "todas" || filtroCategoria !== "Todas" || soloSla || soloEnvio);
   function limpiarFiltros() {
     setBusqueda(""); setFiltroEstado("Todas"); setFiltroPrioridad("Todas");
     setFiltroAsignado("todas"); setEtiquetaAsignado("Todas las personas");
     setFiltroCategoria("Todas"); setSoloSla(false); setSoloEnvio(false);
-    setOrden("recientes"); setPagina(1);
+    setOrden("recientes"); setPaginaCargada(1);
   }
 
   async function crear(e: React.FormEvent) {
@@ -200,8 +238,9 @@ export default function Home() {
     try {
       await llamar("/api/tickets", "POST", { title: titulo, description: "", category: categoria, priority: prioridadHaciaApi(prioridad) });
       setTitulo(""); setAviso("Incidencia creada y guardada en PostgreSQL.");
-      setPagina(1); setOrden("recientes");
-      await cargarLista().catch(() => {});
+      setPaginaCargada(1); setOrden("recientes");
+      secuenciaRef.current += 1;
+      await cargarLista(1, false, secuenciaRef.current).catch(() => {});
     } catch (err) { fallo(err); } finally { setGuardando(false); setAccion(""); }
   }
 
@@ -213,9 +252,10 @@ export default function Home() {
     }
     setGuardando(true); setAccion(`estado-${t.id}`); setErrorApi("");
     try {
-      await llamar("/api/tickets", "PATCH", { id: t.apiId, status: estadoHaciaApi(estado), assigneeId: user?.id || undefined });
+      const r = await llamar("/api/tickets", "PATCH", { id: t.apiId, status: estadoHaciaApi(estado), assigneeId: user?.id || undefined });
+      if (r) setTickets((prev) => prev.map((x) => x.apiId === t.apiId ? { ...x, ...ticketDesdeApi(r), comentarios: x.comentarios, actividades: x.actividades } : x));
       setAviso(`Incidencia ${numeroIncidencia(t.id)} ahora está ${estado}.`);
-      await cargarLista().catch(() => {});
+      await cargarLista(1, false, secuenciaRef.current, true).catch(() => {});
     } catch (err) { fallo(err); } finally { setGuardando(false); setAccion(""); }
   }
 
@@ -227,14 +267,16 @@ export default function Home() {
     }
     setGuardando(true); setAccion(`asignar-${t.id}`); setErrorApi("");
     try {
-      await llamar("/api/tickets", "PATCH", { id: t.apiId, assigneeId: assigneeId || null });
+      const r = await llamar("/api/tickets", "PATCH", { id: t.apiId, assigneeId: assigneeId || null });
+      if (r) setTickets((prev) => prev.map((x) => x.apiId === t.apiId ? { ...x, ...ticketDesdeApi(r), comentarios: x.comentarios, actividades: x.actividades } : x));
       setAviso(assigneeId ? `Incidencia ${numeroIncidencia(t.id)} asignada a ${persona?.nombre} y guardada en PostgreSQL.` : `Incidencia ${numeroIncidencia(t.id)} sin asignar.`);
-      await cargarLista().catch(() => {});
+      await cargarLista(1, false, secuenciaRef.current, true).catch(() => {});
     } catch (err) { fallo(err); } finally { setGuardando(false); setAccion(""); }
   }
 
   async function borrar(t: Ticket) {
     if (guardando) return;
+    if (!window.confirm(`¿Borrar la incidencia ${numeroIncidencia(t.id)} «${t.titulo}»? No se puede deshacer.`)) return;
     if (modoLocal || !t.apiId) {
       setTicketsLocal(ticketsLocal.filter((x) => x.id !== t.id));
       setAviso(`Incidencia ${numeroIncidencia(t.id)} borrada en modo local.`); return;
@@ -242,8 +284,10 @@ export default function Home() {
     setGuardando(true); setAccion(`borrar-${t.id}`); setErrorApi("");
     try {
       await llamar("/api/tickets", "DELETE", { id: t.apiId });
+      setTickets((prev) => prev.filter((x) => x.apiId !== t.apiId));
+      setPagination((prev) => metaPaginacion(prev.page, prev.pageSize, Math.max(0, prev.total - 1)));
       setAviso(`Incidencia ${numeroIncidencia(t.id)} borrada.`);
-      await cargarLista().catch(() => {});
+      await cargarLista(1, false, secuenciaRef.current, true).catch(() => {});
     } catch (err) { fallo(err); } finally { setGuardando(false); setAccion(""); }
   }
 
@@ -274,9 +318,25 @@ export default function Home() {
             ? ({ Alta: 0, Media: 1, Baja: 2 }[a.prioridad] - { Alta: 0, Media: 1, Baja: 2 }[b.prioridad])
             : String(b.creadaEn).localeCompare(String(a.creadaEn)))
     : [];
-  const paginaLocal = modoLocal ? paginar(localesFiltrados, pagina, tamano) : null;
-  const visibles = modoLocal ? paginaLocal!.items : tickets;
-  const paginacionVisible = modoLocal ? paginaLocal!.pagination : pagination;
+  const visibles = modoLocal
+    ? localesFiltrados.slice(0, paginaCargada * tamano)
+    : tickets;
+  const totalVisible = modoLocal ? localesFiltrados.length : pagination.total;
+  const hayMas = hayMasPorCargar(visibles.length, totalVisible);
+  const cargarMas = () => {
+    if (cargandoMasRef.current || cargandoLista) return;
+    if (modoLocal) {
+      if (hayMas) setPaginaCargada((p) => p + 1);
+      return;
+    }
+    const siguiente = siguientePagina(paginaCargada, tickets.length, pagination.total);
+    if (siguiente === null) return;
+    cargandoMasRef.current = true;
+    setCargandoMas(true);
+    cargarLista(siguiente, true, secuenciaRef.current)
+      .catch(() => setErrorApi("No se pudo cargar la siguiente tanda. Inténtalo de nuevo."))
+      .finally(() => { cargandoMasRef.current = false; setCargandoMas(false); });
+  };
   const m = modoLocal ? metricas(ticketsLocal) : (metricasServidor ?? metricas([]));
   const stats: AgenteResumen[] = modoLocal
     ? estadisticasPorAgente(ticketsLocal, usuariosDemo.filter((u) => u.rol !== "cliente").map((u) => ({ id: u.id, nombre: u.nombre })))
@@ -301,20 +361,25 @@ export default function Home() {
       </span>
     );
   };
+  // Acciones compactas en horizontal (una sola línea en PC): Ver
+  // protagonista, estado/asignado pequeños y borrar como icono
+  // discreto. Antes se apilaban en vertical y la fila se hacía
+  // altísima con el resto vacío.
   const acciones = (t: Ticket) => user && (
-    <span className="flex flex-wrap items-center gap-2">
+    <span className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap">
       <button type="button" onClick={() => setAveriaAbierta(t)}
-        className="btn-primary cursor-pointer px-4 py-2 text-sm"
+        className="btn-primary h-9 shrink-0 cursor-pointer px-3.5 py-0 text-sm"
         aria-label={`Ver avería ${numeroIncidencia(t.id)}: ${t.titulo}`}>
         Ver
       </button>
       {puedeCambiarEstado(user.rol) && (
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1">
           {accion === `estado-${t.id}` && <Spinner className="h-3.5 w-3.5 text-primary" etiqueta="Guardando estado" />}
           <select value={t.estado} aria-label={`Estado de la avería ${numeroIncidencia(t.id)}`}
+            title="Cambiar estado"
             disabled={guardando}
             onChange={(e) => cambiarEstadoApi(t, e.target.value as Ticket["estado"])}
-            className="w-auto cursor-pointer rounded-control border border-border bg-card px-2.5 py-2 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
+            className="h-9 w-[7.25rem] shrink-0 cursor-pointer rounded-control border border-border bg-card px-2 py-0 text-sm font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-60">
             <option>Abierta</option><option>En curso</option><option>Resuelta</option>
           </select>
         </span>
@@ -327,8 +392,16 @@ export default function Home() {
       )}
       {(puedeBorrar(user.rol, t.creadorId === user.id) || (modoLocal && t.cliente === user.nombre)) && (
         <button type="button" disabled={guardando} onClick={() => borrar(t)}
-          className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-destructive disabled:cursor-not-allowed disabled:opacity-60">
-          {accion === `borrar-${t.id}` ? <><Spinner className="h-3.5 w-3.5" etiqueta="Borrando" /> Borrando…</> : "Borrar"}
+          aria-label={`Borrar avería ${numeroIncidencia(t.id)}: ${t.titulo}`}
+          title="Borrar incidencia"
+          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-destructive transition hover:bg-destructive-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive disabled:cursor-not-allowed disabled:opacity-60">
+          {accion === `borrar-${t.id}` ? (
+            <Spinner className="h-4 w-4" etiqueta="Borrando" />
+          ) : (
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M6 6l1 14h10l1-14" /><path d="M10 11v6M14 11v6" />
+            </svg>
+          )}
         </button>
       )}
     </span>
@@ -395,9 +468,10 @@ export default function Home() {
               <p className="text-muted-foreground">No tienes notificaciones. Te avisaremos aquí cuando te asignen una incidencia, comenten en una tuya o cambie su estado.</p>
             ) : (
               <>
+                <div ref={notifScrollRef} className="max-h-80 overflow-y-auto pr-1" aria-label="Lista de notificaciones con scroll">
                 <ul className="grid gap-2">
                   {notificaciones.map((n) => (
-                    <li key={n.id} className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                    <li key={n.id} className="diferido-elemento flex flex-wrap items-center gap-2 border-t border-border pt-2">
                       <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${n.leida ? "bg-muted" : "bg-primary"}`} />
                       <span className={`min-w-52 flex-1 text-sm ${n.leida ? "text-muted-foreground" : "font-semibold"}`}>
                         {n.texto}
@@ -413,16 +487,30 @@ export default function Home() {
                     </li>
                   ))}
                 </ul>
-                {notificaciones.length < notifPagination.total && (
-                  <button type="button" disabled={marcando === "mas-notificaciones"}
+                <SentinelCarga
+                  activo={notificaciones.length < notifPagination.total && !cargandoMasNotif}
+                  raizRef={notifScrollRef}
+                  onVisible={() => {
+                    setCargandoMasNotif(true);
+                    cargarNotificaciones(notifPagination.page + 1, true)
+                      .catch(() => {})
+                      .finally(() => setCargandoMasNotif(false));
+                  }} />
+                </div>
+                {notificaciones.length < notifPagination.total ? (
+                  <button type="button" disabled={cargandoMasNotif}
                     onClick={async () => {
-                      setMarcando("mas-notificaciones");
+                      setCargandoMasNotif(true);
                       try { await cargarNotificaciones(notifPagination.page + 1, true); }
-                      finally { setMarcando(""); }
+                      finally { setCargandoMasNotif(false); }
                     }}
                     className="btn-ghost inline-flex cursor-pointer items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60">
-                    {marcando === "mas-notificaciones" ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Cargar más notificaciones (${notificaciones.length} de ${notifPagination.total})`}
+                    {cargandoMasNotif ? <><Spinner etiqueta="Cargando" /> Cargando…</> : `Cargar más notificaciones (${notificaciones.length} de ${notifPagination.total})`}
                   </button>
+                ) : notifPagination.total > 0 && (
+                  <p className="font-mono text-caption uppercase tracking-widest text-muted-foreground" aria-live="polite">
+                    Ya están todas ({notificaciones.length} de {notifPagination.total})
+                  </p>
                 )}
               </>
             )}
@@ -656,29 +744,29 @@ export default function Home() {
                       <th scope="col" className="px-4 py-3">Avería</th>
                       <th scope="col" className="whitespace-nowrap px-4 py-3">Estado</th>
                       <th scope="col" className="hidden whitespace-nowrap px-4 py-3 md:table-cell">Prioridad</th>
-                      <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Asignado</th>
+                      <th scope="col" className="hidden whitespace-nowrap px-4 py-2.5 xl:table-cell">Asignado</th>
                       <th scope="col" className="hidden px-4 py-3 xl:table-cell">SLA / envío</th>
                       <th scope="col" className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">Fecha</th>
-                      <th scope="col" className="whitespace-nowrap px-4 py-3">Acciones</th>
+                      <th scope="col" className="w-[27rem] whitespace-nowrap px-4 py-2.5">Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     {visibles.map((t) => (
-                      <tr key={t.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-caption font-semibold text-primary">{numeroIncidencia(t.id)}</td>
-                        <td className="max-w-md px-4 py-3">
+                      <tr key={t.id} className="diferido-fila border-b border-border align-middle transition last:border-0 hover:bg-muted/40">
+                        <td className="whitespace-nowrap px-4 py-2.5 font-mono text-caption font-semibold text-primary">{numeroIncidencia(t.id)}</td>
+                        <td className="max-w-md px-4 py-2.5">
                           <p className="truncate font-semibold" title={t.titulo}>{t.titulo}</p>
                           <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground">
                             {t.cliente} · {t.categoria}
                           </p>
                           <span className="mt-1.5 flex xl:hidden">{pillsSlaEnvio(t)}</span>
                         </td>
-                        <td className="px-4 py-3">{pillEstado(t)}</td>
-                        <td className="hidden px-4 py-3 md:table-cell">{pillPrioridad(t)}</td>
-                        <td className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">{t.tecnico}</td>
-                        <td className="hidden px-4 py-3 xl:table-cell">{pillsSlaEnvio(t)}</td>
-                        <td className="hidden whitespace-nowrap px-4 py-3 font-mono text-caption text-muted-foreground lg:table-cell">{fechaCorta(t.creadaEn)}</td>
-                        <td className="px-4 py-3">{acciones(t)}</td>
+                        <td className="px-4 py-2.5">{pillEstado(t)}</td>
+                        <td className="hidden px-4 py-2.5 md:table-cell">{pillPrioridad(t)}</td>
+                        <td className="hidden whitespace-nowrap px-4 py-2.5 xl:table-cell">{t.tecnico}</td>
+                        <td className="hidden px-4 py-2.5 xl:table-cell">{pillsSlaEnvio(t)}</td>
+                        <td className="hidden whitespace-nowrap px-4 py-2.5 font-mono text-caption text-muted-foreground lg:table-cell">{fechaCorta(t.creadaEn)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5">{acciones(t)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -687,12 +775,12 @@ export default function Home() {
             ) : (
               <section className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Averías en tarjetas">
                 {visibles.map((t) => (
-                  <article key={t.id} className="card grid content-start gap-3 p-5">
+                  <article key={t.id} className="card diferido-tarjeta grid content-start gap-2.5 p-4">
                     <header className="flex items-start justify-between gap-2">
                       <span className="font-mono text-caption font-semibold text-primary">{numeroIncidencia(t.id)}</span>
                       <span className="font-mono text-caption text-muted-foreground">{fechaCorta(t.creadaEn)}</span>
                     </header>
-                    <h3 className="line-clamp-2 min-h-12 font-semibold leading-snug" title={t.titulo}>{t.titulo}</h3>
+                    <h3 className="line-clamp-2 font-semibold leading-snug" title={t.titulo}>{t.titulo}</h3>
                     <p className="truncate font-mono text-caption uppercase tracking-widest text-muted-foreground">
                       {t.cliente} · {t.categoria} · {t.tecnico}
                     </p>
@@ -700,16 +788,17 @@ export default function Home() {
                       {pillEstado(t)}{pillPrioridad(t)}
                     </div>
                     {pillsSlaEnvio(t)}
-                    <div className="border-t border-border pt-3">{acciones(t)}</div>
+                    <div className="mt-auto border-t border-border pt-2.5">{acciones(t)}</div>
                   </article>
                 ))}
               </section>
             )}
 
-            <ControlesPaginacion pagination={paginacionVisible} sustantivo="avería"
-              cargando={cargandoLista}
-              onPagina={setPagina}
-              onTamano={(n) => { setTamano(n); setPagina(1); }} />
+            <ControlesScrollProgresivo cargados={visibles.length} total={totalVisible}
+              sustantivo="avería" tamano={tamano}
+              cargando={cargandoLista} cargandoMas={cargandoMas}
+              onCargarMas={cargarMas}
+              onTamano={(n) => { setTamano(n); setPaginaCargada(1); }} />
           </section>
         </>
       )}
@@ -717,7 +806,7 @@ export default function Home() {
       {averiaAbierta && user && (
         <DetalleIncidenciaModal resumen={averiaAbierta} user={user}
           onCerrar={() => setAveriaAbierta(null)}
-          onCambio={() => { if (!modoLocal) cargarLista().catch(() => {}); }} />
+          onCambio={() => { if (!modoLocal) cargarLista(1, false, secuenciaRef.current, true).catch(() => {}); }} />
       )}
     </main>
   );
