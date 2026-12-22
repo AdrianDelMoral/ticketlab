@@ -3,7 +3,7 @@
 // La API pagina en servidor y devuelve siempre esta meta; la UI solo
 // pinta la página recibida, nunca miles de filas de golpe.
 
-export const TAMANOS_PAGINA = [10, 25, 50] as const;
+export const TAMANOS_PAGINA = [5, 10, 25, 50] as const;
 export type TamanoPagina = (typeof TAMANOS_PAGINA)[number];
 export const TAMANO_PAGINA_DEFECTO: TamanoPagina = 25;
 
@@ -25,7 +25,8 @@ const entero = (v: string | number | null | undefined, defecto: number) => {
   return Number.isFinite(n) ? Math.trunc(n) : defecto;
 };
 
-/** Lee page/pageSize de la query con límites seguros (10/25/50). */
+/** Lee page/pageSize de la query con límites seguros (5/10/25/50).
+ * El 5 permite probar la carga progresiva con los datos demo. */
 export function leerPaginacion(
   params: URLSearchParams,
   defecto: TamanoPagina = TAMANO_PAGINA_DEFECTO,
@@ -74,6 +75,15 @@ export const textoMostrando = (p: Paginacion, sustantivo = "resultado", sustanti
   p.total === 0
     ? `Sin ${sustantivoPlural ?? `${sustantivo}s`}`
     : `Mostrando ${p.desde}–${p.hasta} de ${plural(p.total, sustantivo, sustantivoPlural)}`;
+
+/**
+ * Texto de carga progresiva: cuántos hay ya en pantalla de cuántos
+ * existen en servidor («Mostrando 10 de 80 averías»).
+ */
+export const textoCargados = (cargados: number, total: number, sustantivo = "resultado", sustantivoPlural?: string) =>
+  total === 0
+    ? `Sin ${sustantivoPlural ?? `${sustantivo}s`}`
+    : `Mostrando ${Math.min(cargados, total)} de ${plural(total, sustantivo, sustantivoPlural)}`;
 
 // Concordancia en español para conteos: «1 llamada resuelta»,
 // «0 llamadas resueltas», «2 agentes». Evita el «1 llamadas» que se

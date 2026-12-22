@@ -14,4 +14,4 @@ export const usuariosDemo: User[] = [
   { id: "u3", nombre: "Marta", email: "coordinador@ticketlab.demo", usuario: "mlopez", rol: "coordinador" },
   { id: "u2", nombre: "Laura", email: "cliente@ticketlab.demo", usuario: "lgarcia", rol: "cliente" },
 ];
-export const categorias: Category[] = ["Acceso","Hardware","Aplicación","Cuenta","Red"].map((nombre,i)=>({id:String(i+1),nombre}));
+export const categorias: Category[] = ["Acceso","Hardware","Aplicación","Cuenta","Red","Software","Consulta","Activación","Configuración"].map((nombre,i)=>({id:String(i+1),nombre}));
