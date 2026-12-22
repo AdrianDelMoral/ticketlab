@@ -9,13 +9,16 @@ import {
 } from "@/lib/coordinacion";
 import { formatearDuracion } from "@/lib/resolucion";
 import { CoordinacionSkeleton, Spinner } from "@/components/Cargando";
-import { ControlesPaginacion, SelectorVista } from "@/components/ListadosUI";
+import { ControlesScrollProgresivo, SelectorVista } from "@/components/ListadosUI";
+import { acumularSinDuplicados, esRespuestaVigente, siguientePagina } from "@/lib/scroll-progresivo";
 import { metaPaginacion, plural, vistaValida, type Paginacion, type VistaListado } from "@/lib/paginacion";
 
 // Panel de coordinación pensado para muchos agentes: resumen limpio
-// en tabla compacta o tarjetas, búsqueda/filtros/orden/paginación en
-// servidor, totales globales y botón «Ver» por agente con todo su
-// detalle en popup (sin actividad desplegada de entrada).
+// en tabla compacta o tarjetas, búsqueda/filtros/orden en servidor,
+// carga progresiva al hacer scroll, totales globales y botón «Ver»
+// por agente con todo su detalle en popup (sin actividad desplegada
+// de entrada). Lo fuera de pantalla se descarga con
+// content-visibility (clases diferido-*).
 
 interface DatosCoordinacion {
   generadoEn: string;
@@ -131,15 +134,19 @@ export default function Coordinacion() {
   const { data: session, status } = useSession();
   const rol = session?.user ? rolDesdeApi((session.user as { role?: string }).role) : null;
   const [datos, setDatos] = useState<DatosCoordinacion | null>(null);
+  const [agentesCargados, setAgentesCargados] = useState<AgenteCoordinacion[]>([]);
+  const [cargandoMas, setCargandoMas] = useState(false);
   const [error, setError] = useState("");
   const [criterio, setCriterio] = useState<CriterioOrden>("gestiones");
   const [busqueda, setBusqueda] = useState("");
   const [filtro, setFiltro] = useState("todos");
-  const [pagina, setPagina] = useState(1);
+  const [paginaCargada, setPaginaCargada] = useState(1);
   const [tamano, setTamano] = useState(25);
   const [vista, setVista] = useState<VistaListado>("tabla");
   const [cargandoLista, setCargandoLista] = useState(false);
   const [agenteAbierto, setAgenteAbierto] = useState<AgenteCoordinacion | null>(null);
+  const secuenciaRef = useRef(0);
+  const cargandoMasRef = useRef(false);
 
   useEffect(() => {
     setVista(vistaValida(window.localStorage.getItem("ticketlab:vista-agentes")));
@@ -147,35 +154,55 @@ export default function Coordinacion() {
   const cambiarVista = (v: VistaListado) => {
     setVista(v);
     window.localStorage.setItem("ticketlab:vista-agentes", v);
+    secuenciaRef.current += 1;
+    setPaginaCargada(1);
+    setAgentesCargados([]);
+  };
+
+  const cargarAgentes = async (paginaObjetivo: number, anadir: boolean, secuencia: number) => {
+    const params = new URLSearchParams({
+      page: String(paginaObjetivo), pageSize: String(tamano), orden: criterio, filtro,
+    });
+    if (busqueda.trim()) params.set("q", busqueda.trim());
+    const r = await fetch(`/api/coordinacion?${params}`);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "No se pudo cargar el panel de coordinación.");
+    if (!esRespuestaVigente(secuencia, secuenciaRef.current)) return;
+    const datosNuevos = d as DatosCoordinacion;
+    setDatos(datosNuevos);
+    setAgentesCargados((prev) => anadir
+      ? acumularSinDuplicados(prev, datosNuevos.agentes, (a) => a.id)
+      : datosNuevos.agentes);
+    setPaginaCargada(datosNuevos.pagination.page);
+    setError("");
   };
 
   useEffect(() => {
     if (!rol || !puedeVerCoordinacion(rol)) return;
     let vivo = true;
+    secuenciaRef.current += 1;
+    const secuencia = secuenciaRef.current;
+    setPaginaCargada(1);
     setCargandoLista(true);
     const t = setTimeout(() => {
-      const params = new URLSearchParams({
-        page: String(pagina), pageSize: String(tamano), orden: criterio, filtro,
-      });
-      if (busqueda.trim()) params.set("q", busqueda.trim());
-      fetch(`/api/coordinacion?${params}`)
-        .then(async (r) => {
-          const d = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(d.error || "No se pudo cargar el panel de coordinación.");
-          return d as DatosCoordinacion;
-        })
-        .then((d) => {
-          if (!vivo) return;
-          setDatos(d);
-          setError("");
-          if (d.pagination.page !== pagina) setPagina(d.pagination.page);
-        })
+      cargarAgentes(1, false, secuencia)
         .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo cargar el panel."); })
         .finally(() => { if (vivo) setCargandoLista(false); });
     }, datos ? 300 : 0);
     return () => { vivo = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rol, pagina, tamano, criterio, filtro, busqueda]);
+  }, [rol, tamano, criterio, filtro, busqueda, vista]);
+
+  const cargarMas = () => {
+    if (cargandoMasRef.current || cargandoLista || !datos) return;
+    const siguiente = siguientePagina(paginaCargada, agentesCargados.length, datos.pagination.total);
+    if (siguiente === null) return;
+    cargandoMasRef.current = true;
+    setCargandoMas(true);
+    cargarAgentes(siguiente, true, secuenciaRef.current)
+      .catch((e) => setError(e instanceof Error ? e.message : "No se pudo cargar la siguiente tanda."))
+      .finally(() => { cargandoMasRef.current = false; setCargandoMas(false); });
+  };
 
   if (status === "loading") return (
     <main className="mx-auto max-w-7xl px-5 py-10"><CoordinacionSkeleton vista={vista} /></main>
@@ -200,11 +227,11 @@ export default function Coordinacion() {
     </main>
   );
 
-  const agentes = datos?.agentes ?? [];
+  const agentes = agentesCargados;
   const t = datos?.totales;
   const pagination = datos?.pagination ?? metaPaginacion(1, tamano, 0);
   const hayFiltros = Boolean(busqueda || filtro !== "todos");
-  const limpiar = () => { setBusqueda(""); setFiltro("todos"); setPagina(1); };
+  const limpiar = () => { setBusqueda(""); setFiltro("todos"); setPaginaCargada(1); };
 
   return (
     <main className="mx-auto max-w-7xl px-5 py-10">
@@ -223,8 +250,8 @@ export default function Coordinacion() {
       <h1 className="mt-3 font-display text-5xl leading-tight">Cómo van los agentes</h1>
       <p className="mt-3 max-w-2xl text-muted-foreground">
         Resumen limpio por agente, pensado para equipos grandes: busca, filtra
-        y ordena, y pulsa «Ver» para abrir todo el detalle de cada persona.
-        Los totales son del equipo completo, aunque filtres o pagines.
+        y ordena, baja para cargar más agentes, y pulsa «Ver» para abrir todo el detalle de cada persona.
+        Los totales son del equipo completo, aunque filtres o cargues por tandas.
       </p>
       {error && <p role="alert" className="mt-4 rounded-control bg-destructive-soft px-4 py-3 font-semibold text-destructive">{error}</p>}
       {!datos && !error && <CoordinacionSkeleton vista={vista} />}
@@ -254,13 +281,13 @@ export default function Coordinacion() {
               <div>
                 <label className="label" htmlFor="buscar-agentes">Buscar agentes</label>
                 <input id="buscar-agentes" value={busqueda}
-                  onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }}
+                  onChange={(e) => { setBusqueda(e.target.value); setPaginaCargada(1); }}
                   placeholder="Nombre, usuario o rol…" className="input" />
               </div>
               <div>
                 <label className="label" htmlFor="filtro-agentes">Filtro</label>
                 <select id="filtro-agentes" value={filtro}
-                  onChange={(e) => { setFiltro(e.target.value); setPagina(1); }}
+                  onChange={(e) => { setFiltro(e.target.value); setPaginaCargada(1); }}
                   className="w-full cursor-pointer rounded-control border border-border bg-card px-3 py-3 text-sm font-semibold text-foreground lg:w-auto">
                   {FILTROS_AGENTES.map((f) => <option key={f.id} value={f.id}>{f.etiqueta}</option>)}
                 </select>
@@ -268,7 +295,7 @@ export default function Coordinacion() {
               <div>
                 <label className="label" htmlFor="orden-agentes">Ordenar por</label>
                 <select id="orden-agentes" value={criterio}
-                  onChange={(e) => { setCriterio(e.target.value as CriterioOrden); setPagina(1); }}
+                  onChange={(e) => { setCriterio(e.target.value as CriterioOrden); setPaginaCargada(1); }}
                   className="w-full cursor-pointer rounded-control border border-border bg-card px-3 py-3 text-sm font-semibold text-foreground lg:w-auto">
                   {CRITERIOS_ORDEN.map((c) => <option key={c.id} value={c.id}>{c.etiqueta}</option>)}
                 </select>
@@ -321,9 +348,9 @@ export default function Coordinacion() {
                 </thead>
                 <tbody>
                   {agentes.map((a, i) => (
-                    <tr key={a.id} className="border-b border-border align-top transition last:border-0 hover:bg-muted/40">
+                    <tr key={a.id} className="diferido-fila border-b border-border align-middle transition last:border-0 hover:bg-muted/40">
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-caption text-primary">
-                        {String((pagination.page - 1) * pagination.pageSize + i + 1).padStart(2, "0")}
+                        {String(i + 1).padStart(2, "0")}
                       </td>
                       <td className="min-w-0 px-3 py-3">
                         <p className="truncate font-semibold" title={a.nombre}>{a.nombre}</p>
@@ -367,10 +394,10 @@ export default function Coordinacion() {
           ) : (
             <section className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Agentes en tarjetas">
               {agentes.map((a, i) => (
-                <article key={a.id} className="card grid content-start gap-3 p-5">
+                <article key={a.id} className="card diferido-tarjeta grid content-start gap-3 p-5">
                   <header className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-caption text-primary">
-                      {String((pagination.page - 1) * pagination.pageSize + i + 1).padStart(2, "0")}
+                      {String(i + 1).padStart(2, "0")}
                     </span>
                     <h3 className="min-w-0 flex-1 truncate text-h3" title={a.nombre}>{a.nombre}</h3>
                     <span className="pill bg-accent-soft text-accent">{a.rol}</span>
@@ -399,10 +426,11 @@ export default function Coordinacion() {
             </section>
           )}
 
-          <ControlesPaginacion pagination={pagination} sustantivo="agente"
-            cargando={cargandoLista}
-            onPagina={setPagina}
-            onTamano={(n) => { setTamano(n); setPagina(1); }} />
+          <ControlesScrollProgresivo cargados={agentes.length} total={pagination.total}
+            sustantivo="agente" tamano={tamano}
+            cargando={cargandoLista} cargandoMas={cargandoMas}
+            onCargarMas={cargarMas}
+            onTamano={(n) => { setTamano(n); setPaginaCargada(1); }} />
         </>
       )}
       {agenteAbierto && (
