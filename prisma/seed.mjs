@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { CLIENTES_HISTORICOS, generarHistoricasDemo } from "./historicas-demo.mjs";
 
 const prisma = new PrismaClient();
 
@@ -11,6 +12,9 @@ const prisma = new PrismaClient();
 //   contraseñas ya fijadas. La única excepción es rellenar passwordHash
 //   cuando está vacío, para que una cuenta demo recién creada pueda
 //   entrar; si ya tiene contraseña, se respeta tal cual.
+// - Incluye unas 70 interacciones históricas (2024/2025/2026, mezcla
+//   de averías y consultas de ayuda) para probar la carga progresiva
+//   con volumen; se insertan por lotes solo si faltan.
 // - Sin hashes ni contraseñas reales en el código: la demo usa
 //   DEMO_PASSWORD (por defecto la pública del README) y el admin solo se
 //   siembra con contraseña si ADMIN_PASSWORD viene por entorno.
@@ -64,10 +68,24 @@ for (const [id, name, email, role, username] of usuariosDemo) {
 }
 
 const categorias = {};
-for (const name of ["Acceso", "Hardware", "Aplicación", "Cuenta", "Red", "Software"]) {
+for (const name of ["Acceso", "Hardware", "Aplicación", "Cuenta", "Red", "Software", "Consulta", "Activación", "Configuración"]) {
   const existente = await prisma.category.findUnique({ where: { name } });
   categorias[name] = existente ?? (await prisma.category.create({ data: { name } }));
 }
+
+// Clientes ficticios de las interacciones históricas: sin contraseña
+// (no pueden iniciar sesión), solo para que el listado tenga clientes
+// variados. Laura (u-cliente) ya existe arriba.
+for (const [id, nombre] of CLIENTES_HISTORICOS) {
+  if (id === "u-cliente") continue;
+  const existe = await prisma.user.findUnique({ where: { id }, select: { id: true } });
+  if (!existe) {
+    await prisma.user.create({
+      data: { id, name: nombre, username: id, email: `${id}@ticketlab.demo`, role: "CLIENTE" },
+    });
+  }
+}
+const idReal = (id) => usuarioId[id] ?? id;
 
 // Diez incidencias de ejemplo con id fijo, una de cada tipo para poder
 // probar la app sin crear datos a mano. Las fechas son relativas solo en
@@ -402,6 +420,73 @@ for (const llamada of llamadasDemo) {
       createdAt: haceHoras(llamada.haceHoras),
     });
   }
+}
+
+// Interacciones históricas demo (unas 70): comprobación en bloque de
+// ids existentes e inserción por lotes solo de las ausentes, para que
+// los despliegues siguientes ni dupliquen ni tarden.
+const historicas = generarHistoricasDemo();
+const idsHistoricas = historicas.tickets.map((t) => t.id);
+const existentesHistoricas = new Set(
+  (await prisma.ticket.findMany({
+    where: { id: { in: idsHistoricas } },
+    select: { id: true },
+  })).map((t) => t.id),
+);
+const nuevasHistoricas = historicas.tickets.filter((t) => !existentesHistoricas.has(t.id));
+if (nuevasHistoricas.length) {
+  const idsNuevas = new Set(nuevasHistoricas.map((t) => t.id));
+  const soloNuevas = (lista) => lista.filter((x) => idsNuevas.has(x.ticketId));
+  await prisma.ticket.createMany({
+    data: nuevasHistoricas.map((t) => ({
+      id: t.id, title: t.title, description: t.description,
+      status: t.status, priority: t.priority,
+      categoryId: categorias[t.categoria].id,
+      creatorId: idReal(t.creatorId),
+      assigneeId: t.assigneeId ? idReal(t.assigneeId) : null,
+      reopenCount: t.reopenCount,
+      createdAt: new Date(t.createdAt), updatedAt: new Date(t.updatedAt),
+      resolvedAt: t.resolvedAt ? new Date(t.resolvedAt) : null,
+    })),
+    skipDuplicates: true,
+  });
+  await prisma.comment.createMany({
+    data: soloNuevas(historicas.comentarios).map((c) => ({
+      id: c.id, ticketId: c.ticketId, authorId: idReal(c.authorId),
+      body: c.body, createdAt: new Date(c.createdAt),
+    })),
+    skipDuplicates: true,
+  });
+  await prisma.activity.createMany({
+    data: soloNuevas(historicas.actividades).map((a) => ({
+      id: a.id, ticketId: a.ticketId, authorId: idReal(a.authorId),
+      type: a.type, description: a.description, createdAt: new Date(a.createdAt),
+    })),
+    skipDuplicates: true,
+  });
+  await prisma.shipment.createMany({
+    data: soloNuevas(historicas.envios).map((e) => ({
+      id: e.id, type: e.type, status: e.status, tracking: e.tracking,
+      note: e.note, ticketId: e.ticketId, authorId: idReal(e.authorId),
+      createdAt: new Date(e.createdAt), updatedAt: new Date(e.updatedAt),
+      shippedAt: e.shippedAt ? new Date(e.shippedAt) : null,
+      deliveredAt: e.deliveredAt ? new Date(e.deliveredAt) : null,
+    })),
+    skipDuplicates: true,
+  });
+  await prisma.callLog.createMany({
+    data: soloNuevas(historicas.llamadas).map((l) => ({
+      id: l.id, direction: l.direction, category: l.category,
+      outcome: l.outcome, customer: l.customer, summary: l.summary,
+      nextAction: l.nextAction, durationMin: l.durationMin,
+      agentId: idReal(l.agentId), ticketId: l.ticketId,
+      createdAt: new Date(l.createdAt), updatedAt: new Date(l.updatedAt),
+    })),
+    skipDuplicates: true,
+  });
+  console.log(`Interacciones históricas demo creadas: ${nuevasHistoricas.length} (ya existían ${existentesHistoricas.size}).`);
+} else {
+  console.log(`Interacciones históricas demo ya presentes: ${existentesHistoricas.size}, sin duplicar.`);
 }
 
 await prisma.$disconnect();
